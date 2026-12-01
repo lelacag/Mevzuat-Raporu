@@ -33,7 +33,7 @@ $suggestions = get_friend_suggestions($user_id, 50);
                             <?php endif; ?>
 
                             <a class="username" href="<?= profile_url($s['username']) ?>">@<?= htmlspecialchars($s['username']) ?></a>
-                            <?php if (!empty($su['is_premium'])): ?><span class="premium-star">⭐</span><?php endif; ?>
+                            <?php if (function_exists('is_user_premium') && is_user_premium($s['id'] ?? 0)): ?><span class="premium-star">⭐</span><?php endif; ?>
                             <div class="bio"><?= htmlspecialchars(mb_strimwidth($su['bio'] ?? $s['reason'], 0, 120, '...')) ?></div>
                         </div>
 

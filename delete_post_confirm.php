@@ -29,7 +29,7 @@ $current_user = get_user($user_id);
 $can_delete = ($post['user_id'] == $user_id) || ($current_user && admin_has_perm(null, 'moderate_content'));
 
 // If current user is a rookie, NOT premium, and rookie self-delete is disabled, intercept and show the Premium CTA then return to the post
-if ($current_user && isset($current_user['role']) && $current_user['role'] === 'rookie' && !is_user_premium($user_id) && !ROOKIE_ALLOW_SELF_DELETE) {
+if ($post['user_id'] == $user_id && $current_user && isset($current_user['role']) && $current_user['role'] === 'rookie' && !is_user_premium($user_id) && !ROOKIE_ALLOW_SELF_DELETE) {
     error_log("delete blocked: rookie user={$user_id} post={$post_id} is_premium=" . (is_user_premium($user_id) ? '1' : '0'));
     $_SESSION['flash'] = sprintf(t('rookie_restricted_delete'), BASE_PATH . '/premium.php');
     header('Location: ' . post_url($post_id));

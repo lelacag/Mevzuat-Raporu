@@ -54,7 +54,7 @@ if (
         $mime = null;
         if (function_exists('finfo_open')) {
             $fi = finfo_open(FILEINFO_MIME_TYPE);
-            if ($fi) { $mime = finfo_file($fi, $file['tmp_name']); finfo_close($fi); }
+            if ($fi) { $mime = finfo_file($fi, $file['tmp_name']); unset($fi); }
         }
         if (!$mime && function_exists('mime_content_type')) {
             $mime = mime_content_type($file['tmp_name']);

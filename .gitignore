@@ -5,6 +5,14 @@
 /sitemap_cache/
 /files_worked_on/
 /cookies.txt
+/users/
+/uploads/
+/turkce-nlp-demo/.nlp_corrections_export.lock
+/turkce-nlp-demo/grammar-corrections*.txt
+/turkce-nlp-demo/zemberek-data/grammar-corrections*.txt
+/turkce-nlp-demo/normalization/
+/turkce-nlp-demo/zemberek-data/normalization/
+/turkce-nlp-demo/zemberek-data/lm/
 
 # Yerel ortam ve gizli bilgiler
 .env

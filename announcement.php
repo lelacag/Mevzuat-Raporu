@@ -3,6 +3,19 @@
  * Announcement detail page — SEO-friendly with slug-date URLs and meta tags
  * URL format: /duyuru/title-slug-YYYY-MM-DD
  */
+$archive_month = $_GET['ay'] ?? '';
+if (!is_string($archive_month)) {
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Invalid archive month.');
+}
+$archive_month = trim($archive_month);
+if ($archive_month !== '' && !preg_match('/\A[0-9]{4}-(?:0[1-9]|1[0-2])\z/', $archive_month)) {
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Invalid archive month.');
+}
+
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/functions.php';
@@ -32,7 +45,7 @@ if (isset($_GET['serve'], $_GET['name']) && $_GET['serve'] === 'image') {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         if ($finfo !== false) {
             $mime = finfo_file($finfo, $path);
-            finfo_close($finfo);
+            unset($finfo);
         }
     }
     if ($mime === null && function_exists('mime_content_type')) {
@@ -129,10 +142,9 @@ $months_raw = $db->query("SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym, COUNT(*
 $years_raw = $db->query("SELECT YEAR(created_at) AS y, COUNT(*) AS cnt FROM announcements WHERE is_active = 1 GROUP BY y ORDER BY y DESC")->fetchAll(PDO::FETCH_ASSOC);
 
 // For month/year archive detail views
-$archive_month = isset($_GET['ay']) ? trim($_GET['ay']) : '';   // e.g. 2026-03
 $archive_year  = isset($_GET['yil']) ? (int)$_GET['yil'] : 0;   // e.g. 2026
 $archive_items = [];
-if ($archive_month && preg_match('/^\d{4}-\d{2}$/', $archive_month)) {
+if ($archive_month !== '') {
     $stmt = $db->prepare("SELECT id, title, slug, created_at FROM announcements WHERE is_active = 1 AND DATE_FORMAT(created_at, '%Y-%m') = ? ORDER BY created_at DESC");
     $stmt->execute([$archive_month]);
     $archive_items = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -194,7 +206,7 @@ $tr_months = [1=>'Ocak',2=>'Şubat',3=>'Mart',4=>'Nisan',5=>'Mayıs',6=>'Haziran
             <h1 class="section-title">📢 Duyuru Arşivi — <?php
                 if ($archive_month) {
                     $parts = explode('-', $archive_month);
-                    echo $tr_months[(int)$parts[1]] . ' ' . $parts[0];
+                    echo htmlspecialchars($tr_months[(int)$parts[1]] . ' ' . $parts[0], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 } else {
                     echo $archive_year;
                 }

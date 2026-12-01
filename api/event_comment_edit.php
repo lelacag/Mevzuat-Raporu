@@ -24,8 +24,26 @@ if ($comment['user_id'] != $user_id && !is_admin()) {
     exit;
 }
 
-$upd = $pdo->prepare("UPDATE events_comments SET content = ?, edited_at = NOW() WHERE id = ?");
-$upd->execute([$content, $comment_id]);
+$mentions = mention_resolution_enabled() ? confirm_mention_request($content) : null;
+try {
+    if ($mentions !== null) {
+        $pdo->beginTransaction();
+    }
+    $upd = $pdo->prepare("UPDATE events_comments SET content = ?, edited_at = NOW() WHERE id = ?");
+    $upd->execute([$content, $comment_id]);
+    if ($mentions !== null) {
+        save_mention_resolution($pdo, 'event_comment', $comment_id, $content, $mentions);
+        $pdo->commit();
+    }
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('event_comment_edit: ' . $e->getMessage());
+    $_SESSION['flash_error'] = 'Yorum güncellenemedi.';
+    header('Location: ' . event_view_url($event_id, ''));
+    exit;
+}
 
 $_SESSION['flash'] = 'Yorum güncellendi.';
 header('Location: ' . event_view_url($event_id, '') . '#comment-' . $comment_id);

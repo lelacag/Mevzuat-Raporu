@@ -13,6 +13,9 @@ function db_connect() {
         } catch (PDOException $e) {
             // Log the real error but do not expose internal details to end users in production
             error_log('DB connection failed: ' . $e->getMessage());
+            if (defined('DB_THROW_ON_CONNECTION_FAILURE') && DB_THROW_ON_CONNECTION_FAILURE) {
+                throw $e;
+            }
             if (defined('ENVIRONMENT') && ENVIRONMENT === 'production') {
                 die('Database connection failed.');
             } else {

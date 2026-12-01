@@ -93,12 +93,16 @@ $module_files = [
     __DIR__ . '/../modules/invitations.php',
     __DIR__ . '/../modules/user.php',
     __DIR__ . '/../modules/posts.php',
+    __DIR__ . '/../modules/profile_feed.php',
     __DIR__ . '/../modules/polls.php',
+    __DIR__ . '/../modules/articles.php',
     __DIR__ . '/../modules/social.php',
     __DIR__ . '/../modules/notifications.php',
     __DIR__ . '/../modules/render.php',
+    __DIR__ . '/../modules/homepage_cache.php',
     __DIR__ . '/../modules/tests.php',
     __DIR__ . '/../modules/schedule_post/schedule_post.php',
+    __DIR__ . '/../modules/embed.php',
     __DIR__ . '/../modules/text.php',
     __DIR__ . '/../modules/tags.php',
     __DIR__ . '/../modules/badges.php',
@@ -110,6 +114,7 @@ $module_files = [
     __DIR__ . '/../modules/geo.php',
     __DIR__ . '/../modules/admin.php',
     __DIR__ . '/../modules/groups.php',
+    __DIR__ . '/../modules/group_post_emails.php',
 ];
 
 foreach ($module_files as $mf) {

@@ -79,7 +79,7 @@ if (!is_file($fullPath)) {
 $mime = null;
 if (function_exists('finfo_open')) {
     $fi = finfo_open(FILEINFO_MIME_TYPE);
-    if ($fi) { $mime = finfo_file($fi, $fullPath); finfo_close($fi); }
+    if ($fi) { $mime = finfo_file($fi, $fullPath); unset($fi); }
 }
 if (!$mime && function_exists('mime_content_type')) {
     $mime = mime_content_type($fullPath);

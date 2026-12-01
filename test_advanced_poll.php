@@ -80,14 +80,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $redirect_to = BASE_PATH . '/tahlil/duzenle/' . $edit_id;
     }
 
-    // If the user has clicked "Resume" (and we are not in edit mode), keep ?resume=1 on intermediate redirects
-    $resume_suffix = '';
-    if (empty($edit_id)) {
-        $resume_flag = !empty($_POST['resume']) || !empty($_GET['resume']);
-        if ($resume_flag) {
-            $resume_suffix = '?resume=1';
-        }
-    }
+    // Intermediate form actions continue the current draft, including a newly started one.
+    $resume_suffix = empty($edit_id) ? '?resume=1' : '';
 
     // Handle draft resume/new actions from the prompt page
     if (isset($_POST['resume'])) {
@@ -278,8 +272,116 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // With confirmation enabled, confirm mentions before creating anything and
+            // remove the new test and group post if the linked profile post fails.
+            if (empty($errors) && !empty($user_id) && mention_resolution_enabled()) {
+                $pdo = db_connect();
+                $group_slug_post = trim($_POST['group_slug'] ?? ($state['group_slug'] ?? ''));
+                $g = null;
+                if ($group_slug_post !== '') {
+                    $stmt = $pdo->prepare("SELECT id, slug, COALESCE(is_private, 0) AS is_private FROM groups_table WHERE slug = ? LIMIT 1");
+                    $stmt->execute([$group_slug_post]);
+                    $g = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                    if (!$g) $errors[] = 'Belirtilen grup bulunamadı (slug hatalı).';
+                }
+                if (empty($errors)) {
+                    $_POST['title'] = $state['title'];
+                    $title_text = censor_bad_words($state['title'])['clean'];
+                    $title_mentions = confirm_mention_request($title_text, 'title');
+                    $profile_content = $g ? $state['title'] . ' (Grup: ' . $group_slug_post . ')' : $state['title'];
+                    $profile_text = censor_bad_words(trim($profile_content))['clean'];
+                    // The profile post reuses the title decisions, so the title must be its exact prefix.
+                    if (strncmp($profile_text, $title_text, strlen($title_text)) !== 0) {
+                        $errors[] = 'Başlık doğrulanamadı. Lütfen başlığı düzenleyip tekrar deneyin.';
+                    }
+                }
+                if (empty($errors)) {
+                    $res = create_test_db($user_id, $state['title'], $valid_questions, $valid_th);
+                    if (isset($res['error'])) {
+                        error_log('create_test_db error for user ' . $user_id . ': ' . ($res['message'] ?? $res['error']));
+                        $errors[] = $res['error'] === 'rookie_restricted'
+                            ? 'Yeni hesaplar (rookie) Tahlil oluşturamaz. <a href="' . BASE_PATH . '/premium.php">Premium</a> olarak erişim kazanabilirsiniz.'
+                            : 'Test veritabanına kaydedilemedi; lütfen migrationları çalıştırın veya yöneticinize bildirin.';
+                    } else {
+                        $test_id = (int)$res['id'];
+                        $gp_id = null;
+                        $post_res = null;
+                        try {
+                            if ($g) {
+                                $pdo->beginTransaction();
+                                $pdo->prepare("INSERT INTO group_posts (group_id, user_id, content) VALUES (?, ?, ?)")
+                                    ->execute([$g['id'], $user_id, $title_text]);
+                                $gp_id = (int)$pdo->lastInsertId();
+                                save_mention_resolution($pdo, 'group_post', $gp_id, $title_text, $title_mentions);
+                                $pdo->prepare("INSERT INTO post_tests (test_id, group_post_id) VALUES (?, ?)")->execute([$test_id, $gp_id]);
+                                $pdo->commit();
+                            }
+                            $post_res = create_post($user_id, $profile_content, null, null,
+                                ['text' => $profile_text, 'mentions' => $title_mentions]);
+                            if (!isset($post_res['id'])) {
+                                throw new RuntimeException('Linked post failed: ' . (is_array($post_res) ? ($post_res['error'] ?? 'unknown') : 'invalid'));
+                            }
+                        } catch (Throwable $e) {
+                            if ($pdo->inTransaction()) $pdo->rollBack();
+                            error_log('test_advanced_poll publish: ' . $e->getMessage());
+                            try {
+                                $pdo->beginTransaction();
+                                if ($gp_id) {
+                                    $pdo->prepare("DELETE FROM post_tests WHERE group_post_id = ?")->execute([$gp_id]);
+                                    $pdo->prepare("DELETE FROM mention_resolution_targets WHERE content_type = 'group_post' AND content_id = ?")->execute([$gp_id]);
+                                    $pdo->prepare("DELETE FROM mention_resolutions WHERE content_type = 'group_post' AND content_id = ?")->execute([$gp_id]);
+                                    $pdo->prepare("DELETE FROM group_posts WHERE id = ?")->execute([$gp_id]);
+                                }
+                                $pdo->prepare("DELETE FROM question_options WHERE question_id IN (SELECT id FROM test_questions WHERE test_id = ?)")->execute([$test_id]);
+                                $pdo->prepare("DELETE FROM test_questions WHERE test_id = ?")->execute([$test_id]);
+                                $pdo->prepare("DELETE FROM test_thresholds WHERE test_id = ?")->execute([$test_id]);
+                                $pdo->prepare("DELETE FROM tests WHERE id = ?")->execute([$test_id]);
+                                $pdo->commit();
+                            } catch (Throwable $cleanup) {
+                                if ($pdo->inTransaction()) $pdo->rollBack();
+                                error_log('test_advanced_poll cleanup for test ' . $test_id . ': ' . $cleanup->getMessage());
+                            }
+                            $code = is_array($post_res) ? ($post_res['error'] ?? '') : '';
+                            if ($code === 'suspended') {
+                                $errors[] = 'Hesabınız askıya alındığı için paylaşım yapılamıyor.';
+                            } elseif ($code === 'limit_exceeded') {
+                                $errors[] = $post_res['message'] ?? 'Gönderi çok uzun.';
+                            } else {
+                                $errors[] = 'Tahlil paylaşılamadı. Lütfen tekrar deneyin.';
+                            }
+                        }
+                        if (empty($errors)) {
+                            try { $pdo->prepare("INSERT INTO post_tests (test_id, post_id) VALUES (?, ?)")->execute([$test_id, (int)$post_res['id']]); }
+                            catch (Exception $e) { error_log('attach test to post error: ' . $e->getMessage()); }
+                            if ($gp_id) {
+                                enqueue_group_post_emails($gp_id);
+                                try {
+                                    notify_confirmed_mentions($title_mentions, $user_id, 'group',
+                                        group_post_url($g['slug'], $gp_id), (int)$g['id'], !empty($g['is_private']));
+                                } catch (Throwable $e) {
+                                    error_log('test_advanced_poll mention notification: ' . $e->getMessage());
+                                }
+                            }
+                            $tb = get_test_by_id($test_id);
+                            if (!empty($tb['thresholds']) && is_array($tb['thresholds'])) {
+                                foreach ($tb['thresholds'] as &$th) {
+                                    if (!isset($th['out']) && isset($th['out_text'])) $th['out'] = $th['out_text'];
+                                }
+                                unset($th);
+                            }
+                            $_SESSION['test_anket_final'] = $tb;
+                            unset($_SESSION['test_anket'], $_SESSION['test_anket_pending_delete']);
+                            $_SESSION['flash'] = 'Test kaydedildi ve kullanılabilir.';
+                            $slug = $res['slug'] ?? (generate_slug($state['title']) . '-' . $test_id);
+                            header('Location: ' . BASE_PATH . '/tahlil/' . rawurlencode($slug) . '/' . $test_id);
+                            exit;
+                        }
+                    }
+                }
+            }
+
             // If user is logged in, persist to DB (create new)
-            if (!empty($user_id)) {
+            if (empty($errors) && !empty($user_id) && !mention_resolution_enabled()) {
                 $res = create_test_db($user_id, $state['title'], $valid_questions, $valid_th);
                 if (isset($res['error'])) {
                     error_log('create_test_db error for user ' . $user_id . ': ' . ($res['message'] ?? $res['error']));
@@ -320,6 +422,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $pdo->prepare("INSERT INTO group_posts (group_id, user_id, content) VALUES (?, ?, ?)")->execute([$g['id'], $user_id, $state['title']]);
                                 $gp_id = (int)$pdo->lastInsertId();
                                 $pdo->prepare("INSERT INTO post_tests (test_id, group_post_id) VALUES (?, ?)")->execute([$test_id, $gp_id]);
+                                enqueue_group_post_emails($gp_id);
                             } catch (Exception $e) { error_log('attach test to group post error: ' . $e->getMessage()); }
 
                             // Also create a profile post with a small group indicator
@@ -346,7 +449,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     header('Location: ' . BASE_PATH . '/tahlil/' . rawurlencode($slug) . '/' . $test_id);
                     exit;
                 }
-            } else {
+            } elseif (empty($errors) && empty($user_id)) {
                 // No user: keep session-based final result
                 $_SESSION['test_anket_final'] = [
                     'title' => $state['title'],
@@ -456,7 +559,7 @@ if ($show_resume_prompt) {
     ?>
     <div class="main-container post-new">
         <aside class="sidebar sidebar-left">
-            <a href="<?= BASE_PATH ?>/anasayfa" class="btn btn-primary">← Geri Dön</a>
+            <a href="<?= BASE_PATH ?>/anasayfa" class="green-action-button">← Geri Dön</a>
         </aside>
         <main class="content-area narrow">
             <h1 class="page-title">Tahlil Taslağı</h1>
@@ -560,7 +663,7 @@ if (!empty($_SESSION['test_anket_final']['id'])) {
 ?>
 <div class="main-container post-new">
     <aside class="sidebar sidebar-left">
-        <a href="<?= BASE_PATH ?>/anasayfa" class="btn btn-primary">← Geri Dön</a>
+        <a href="<?= BASE_PATH ?>/anasayfa" class="green-action-button">← Geri Dön</a>
         <div class="sidebar-help" style="margin-top:12px;">
             <p class="sidebar-help-title">İpuçları:</p>
             <ul class="sidebar-help-list">
@@ -689,7 +792,7 @@ if (!empty($_SESSION['test_anket_final']['id'])) {
                             <?php foreach (($q['options'] ?? []) as $oi => $opt): ?>
                                 <?php $val = isset($opt['id']) ? $opt['id'] : $oi; ?>
                                 <div class="tahlil-preview-opt">
-                                    <label><input type="radio" name="q_<?= $qi ?>" value="<?= $val ?>" required> <?= htmlspecialchars($opt['label'] ?? '') ?> <span class="muted">(<?= (int)($opt['points'] ?? 0) ?> puan)</span></label>
+                                    <label><input type="radio" name="q_<?= $qi ?>" value="<?= $val ?>" required> <?= htmlspecialchars($opt['label'] ?? '') ?></label>
                                 </div>
                             <?php endforeach; ?>
                         </div>
@@ -699,7 +802,7 @@ if (!empty($_SESSION['test_anket_final']['id'])) {
                     </div>
                 </form>
                 <?php if (!empty($_SESSION['test_result'])): $r = $_SESSION['test_result']; ?>
-                    <div style="margin-top:14px;" class="form-alert form-alert-success">Toplam Puan: <strong><?= intval($r['sum']) ?></strong> — <?= htmlspecialchars($r['out']) ?></div>
+                    <div style="margin-top:14px;" class="form-alert form-alert-success"><?= htmlspecialchars($r['out']) ?></div>
                     <?php unset($_SESSION['test_result']); endif; ?>
             </div>
         <?php endif; ?>

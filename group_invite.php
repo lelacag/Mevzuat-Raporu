@@ -48,6 +48,8 @@ if ($user_id) {
 $invite_sent = false;
 $errors = [];
 $success_message = '';
+$target_username = '';
+$target_email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$user_id) {
@@ -65,7 +67,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $target_email = trim(mb_strtolower($_POST['target_email'] ?? ''));
         $target_user = null;
 
-        if ($target_username !== '') {
+        if ($target_username !== '' && $target_email !== '') {
+            $errors[] = 'Lütfen kullanıcı adı veya e-posta adresinden yalnızca birini girin.';
+        }
+
+        if ($target_username !== '' && $target_email === '') {
             $target_user = get_user_by_username($target_username);
             if (!$target_user) {
                 $errors[] = 'Kullanıcı bulunamadı.';
@@ -198,14 +204,23 @@ if ($membership_check) {
     $pending_invites = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
+$group_invite_css_path = __DIR__ . '/assets/css/group-invite.css';
+$group_invite_css_ver = file_exists($group_invite_css_path) ? filemtime($group_invite_css_path) : time();
+$extra_head = '<link rel="stylesheet" href="' . BASE_PATH . '/assets/css/group-invite.css?v=' . $group_invite_css_ver . '">';
+
 require_once __DIR__ . '/includes/header.php';
 ?>
 <div class="main-container single-column">
-    <main class="content-area narrow">
-        <h1>Davet Et • <?= htmlspecialchars($group['name']) ?></h1>
+    <main class="content-area group-invite-content">
+        <section class="group-invite-hero">
+            <a class="group-invite-back" href="<?= htmlspecialchars(group_url($group['slug']), ENT_QUOTES, 'UTF-8') ?>">← <?= htmlspecialchars($group['name']) ?> grubuna dön</a>
+            <p class="group-invite-eyebrow">GRUP DAVETİ</p>
+            <h1><?= htmlspecialchars($group['name']) ?> grubuna yeni üyeler davet et</h1>
+            <p>Topluluğunuzu büyütün; arkadaşlarınızı kullanıcı adıyla veya e-posta adresiyle davet edin.</p>
+        </section>
 
         <?php if (!empty($errors)): ?>
-            <div class="alert alert-danger">
+            <div class="alert alert-danger group-invite-alert" role="alert">
                 <?php foreach ($errors as $error): ?>
                     <p><?= htmlspecialchars($error) ?></p>
                 <?php endforeach; ?>
@@ -213,56 +228,97 @@ require_once __DIR__ . '/includes/header.php';
         <?php endif; ?>
 
         <?php if ($success_message): ?>
-            <div class="alert alert-success"><?= htmlspecialchars($success_message) ?></div>
+            <div class="alert alert-success group-invite-alert" role="status"><?= htmlspecialchars($success_message) ?></div>
         <?php endif; ?>
 
         <?php if (!$user_id): ?>
-            <div class="alert alert-info">Davet göndermek için giriş yapın.</div>
+            <section class="group-invite-card group-invite-gate">
+                <span class="group-invite-icon" aria-hidden="true">✉</span>
+                <div>
+                    <h2>Davete başlamak için giriş yapın</h2>
+                    <p>Giriş yaptıktan sonra bu gruba katılabilecek kişilere davet gönderebilirsiniz.</p>
+                    <a class="group-invite-button" href="<?= htmlspecialchars(BASE_PATH . '/giris', ENT_QUOTES, 'UTF-8') ?>">Giriş yap</a>
+                </div>
+            </section>
         <?php elseif (!$membership_check): ?>
-            <div class="alert alert-info">Bu gruba davet gönderebilmek için önce grup üyesi olmanız gerekir.</div>
+            <section class="group-invite-card group-invite-gate">
+                <span class="group-invite-icon" aria-hidden="true">◎</span>
+                <div>
+                    <h2>Davet göndermek için üye olmalısınız</h2>
+                    <p>Bu gruba katıldıktan sonra arkadaşlarınızı da topluluğa davet edebilirsiniz.</p>
+                    <a class="group-invite-button group-invite-button-secondary" href="<?= htmlspecialchars(group_url($group['slug']), ENT_QUOTES, 'UTF-8') ?>">Gruba göz at</a>
+                </div>
+            </section>
         <?php else: ?>
-            <form method="POST" class="form-box">
-                <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
-                <div class="form-group">
-                    <label>Kullanıcı adı</label>
-                    <input type="text" name="target_username" class="input-full" placeholder="@kullaniciadi"> 
+            <form method="POST" class="group-invite-card group-invite-form">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
+                <div class="group-invite-card-heading">
+                    <span class="group-invite-icon" aria-hidden="true">＋</span>
+                    <div>
+                        <h2>Birini davet et</h2>
+                        <p>Kullanıcı adı ya da e-posta adresiyle davet gönderin.</p>
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label>Veya e-posta</label>
-                    <input type="email" name="target_email" class="input-full" placeholder="ornek@ornek.com"> 
+                <div class="group-invite-fields">
+                    <div class="form-group">
+                        <label for="target_username">Kullanıcı adı</label>
+                        <input id="target_username" type="text" name="target_username" class="input-full" placeholder="@kullaniciadi" autocomplete="username" aria-describedby="group-invite-username-help" value="<?= htmlspecialchars($target_username, ENT_QUOTES, 'UTF-8') ?>">
+                        <small id="group-invite-username-help">Mevzuat Raporu hesabı olan birini davet edin.</small>
+                    </div>
+                    <div class="group-invite-or" aria-hidden="true"><span>veya</span></div>
+                    <div class="form-group">
+                        <label for="target_email">E-posta adresi</label>
+                        <input id="target_email" type="email" name="target_email" class="input-full" placeholder="ornek@ornek.com" autocomplete="email" aria-describedby="group-invite-email-help" value="<?= htmlspecialchars($target_email, ENT_QUOTES, 'UTF-8') ?>">
+                        <small id="group-invite-email-help">Hesabı olmayan kişiye e-posta daveti gönderin.</small>
+                    </div>
                 </div>
-                <button type="submit" class="btn btn-primary">Daveti Gönder</button>
+                <div class="group-invite-form-footer">
+                    <p>Davet bağlantıları 14 gün geçerlidir.</p>
+                    <button type="submit" class="group-invite-button">Daveti gönder <span aria-hidden="true">→</span></button>
+                </div>
             </form>
 
-            <?php if (!empty($pending_invites)): ?>
-                <section class="panel muted-panel" style="margin-top:24px;">
-                    <h2>Bekleyen Davetler</h2>
-                    <table class="table table-full">
-                        <thead>
-                            <tr>
-                                <th>Kullanıcı / E-posta</th>
-                                <th>Durum</th>
-                                <th>Oluşturuldu</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($pending_invites as $invite): ?>
+            <section class="group-invite-card group-invite-history">
+                <div class="group-invite-history-heading">
+                    <div>
+                        <h2>Davet geçmişi</h2>
+                        <p>Bu grup için gönderilen son davetler</p>
+                    </div>
+                    <?php if (!empty($pending_invites)): ?>
+                        <span class="group-invite-count"><?= count($pending_invites) ?></span>
+                    <?php endif; ?>
+                </div>
+                <?php if (!empty($pending_invites)): ?>
+                    <div class="group-invite-table-wrap">
+                        <table class="table table-full group-invite-table">
+                            <thead>
                                 <tr>
-                                    <td>
-                                        <?php if (!empty($invite['invited_username'])): ?>
-                                            @<?= htmlspecialchars($invite['invited_username']) ?>
-                                        <?php else: ?>
-                                            <?= htmlspecialchars($invite['invite_email']) ?>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td><?= htmlspecialchars(translate_group_invite_status($invite['status'])) ?></td>
-                                    <td><?= htmlspecialchars($invite['created_at']) ?></td>
+                                    <th scope="col">Kullanıcı / E-posta</th>
+                                    <th scope="col">Durum</th>
+                                    <th scope="col">Tarih</th>
                                 </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </section>
-            <?php endif; ?>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($pending_invites as $invite): ?>
+                                    <tr>
+                                        <td>
+                                            <?php if (!empty($invite['invited_username'])): ?>
+                                                @<?= htmlspecialchars($invite['invited_username']) ?>
+                                            <?php else: ?>
+                                                <?= htmlspecialchars($invite['invite_email'] ?? 'E-posta daveti') ?>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><span class="group-invite-status"><?= htmlspecialchars(translate_group_invite_status($invite['status'])) ?></span></td>
+                                        <td><?= htmlspecialchars(date('d.m.Y', strtotime($invite['created_at']))) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php else: ?>
+                    <p class="group-invite-empty">Henüz davet gönderilmemiş. İlk davetinizi yukarıdan gönderebilirsiniz.</p>
+                <?php endif; ?>
+            </section>
         <?php endif; ?>
     </main>
 </div>

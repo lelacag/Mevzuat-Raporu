@@ -39,6 +39,7 @@ if ($user_id) {
    Initialise variables
    ----------------------------------------------------------------- */
 $errors  = [];
+$field_errors = [];
 $success = false;
 $success_message = '';
 if (!empty($_SESSION['register_success']) || (isset($_GET['registered']) && $_GET['registered'] === '1')) {
@@ -73,30 +74,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['login_submit'])) {
         /* ---- Verify CAPTCHA (same flow as landing.php) ----------- */
         $captcha_result = verify_captcha($captcha_input, $captcha_token);
         if (!$captcha_result['valid']) {
-            $errors[] = 'CAPTCHA verification failed: ' . $captcha_result['error'];
+            $errors[] = $field_errors['captcha'] = 'CAPTCHA verification failed: ' . $captcha_result['error'];
         } elseif (!check_rate_limit('register', $identifier, 5, 3600)) {
             $errors[] = 'Too many registration attempts. Please try again later.';
         } elseif (empty($username) || empty($password) || empty($email)) {
             $errors[] = 'All fields are required.';
+            foreach (['username' => $username, 'password' => $password, 'email' => $email] as $field => $value) {
+                if (empty($value)) {
+                    $field_errors[$field] = 'Bu alan zorunludur.';
+                }
+            }
         } elseif (mb_strlen(trim($username), 'UTF-8') < 3 || mb_strlen(trim($username), 'UTF-8') > 50) {
-            $errors[] = 'Username must be between 3 and 50 characters.';
+            $errors[] = $field_errors['username'] = 'Username must be between 3 and 50 characters.';
         } elseif (strlen($password) < MIN_PASSWORD_LENGTH) {
-            $errors[] = 'Password must be at least ' . MIN_PASSWORD_LENGTH . ' characters long.';
+            $errors[] = $field_errors['password'] = 'Password must be at least ' . MIN_PASSWORD_LENGTH . ' characters long.';
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Invalid email address format.';
+            $errors[] = $field_errors['email'] = 'Invalid email address format.';
         } else {
             $username = trim(preg_replace('/\s+/u', ' ', $username));
             if (!preg_match('/^[\p{L}0-9 _-]+$/u', $username)) {
-                $errors[] = 'Kullanıcı adı yalnızca harfler, rakamlar, boşluk, alt çizgi ve tire içerebilir.';
+                $errors[] = $field_errors['username'] = 'Kullanıcı adı yalnızca harfler, rakamlar, boşluk, alt çizgi ve tire içerebilir.';
             } elseif (is_reserved_username($username)) {
-                $errors[] = 'Bu kullanıcı adı kullanılamaz.';
+                $errors[] = $field_errors['username'] = 'Bu kullanıcı adı kullanılamaz.';
             } else {
                 $stmt = query(
                     "SELECT id FROM users WHERE username = ? OR email = ?",
                     [$username, $email]
                 );
                 if ($stmt->fetch()) {
-                    $errors[] = 'Username or email already exists.';
+                    $errors[] = $field_errors['username'] = $field_errors['email'] = 'Username or email already exists.';
                 } else {
                     $verification_token  = bin2hex(random_bytes(32));
                     $verification_expiry = date('Y-m-d H:i:s', strtotime('+24 hours'));
@@ -163,6 +169,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['login_submit'])) {
                     }
 
                     if (!empty($user_id_new)) {
+                        try {
+                            $caglar_stmt = $pdo_reg->prepare(
+                                "SELECT id FROM users WHERE username = ? AND deleted_at IS NULL LIMIT 1"
+                            );
+                            $caglar_stmt->execute(['caglar']);
+                            $caglar_id = (int)$caglar_stmt->fetchColumn();
+
+                            if ($caglar_id > 0 && $caglar_id !== (int)$user_id_new) {
+                                $follow_stmt = $pdo_reg->prepare(
+                                    "INSERT IGNORE INTO follows (follower_id, following_id, created_at) VALUES (?, ?, NOW())"
+                                );
+                                $follow_stmt->execute([$user_id_new, $caglar_id]);
+                            } elseif ($caglar_id === 0) {
+                                error_log('[REGISTER] Default follow skipped: caglar account not found for user ' . $user_id_new);
+                            }
+                        } catch (Throwable $e) {
+                            error_log('[REGISTER] Could not follow caglar for new user ' . $user_id_new . ': ' . $e->getMessage());
+                        }
+
                         $verification_url = full_url(BASE_PATH . '/verify_email.php?token=' . urlencode($verification_token));
                         $subject = '[Mevzuat Raporu] E-posta Doğrulama';
 
@@ -230,7 +255,7 @@ include __DIR__ . '/includes/landing_header.php';
 
 ?>
 <!-- body tag already opened by header.php -->
-<style>
+<style nonce="<?= htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8') ?>">
     /* --------------------------------------------------------
        Override the generic landing page two‑column layout so the single
        registration card is centered.  the global sticky‑footer rules
@@ -346,41 +371,50 @@ include __DIR__ . '/includes/landing_header.php';
     .register-page .agreement-text {
         display: block;           /* override form-group flex behaviour */
         font-size: 12px;
-        color: #888;
+        color: #595959;
         text-align: center;
         max-width: 460px;         /* keep same width as card */
-        margin: 0 auto;
+        margin: 10px auto 0;
     }
     .register-page .agreement-text a {
-        color: #5a9a3c;
+        color: #407b28;
         text-decoration: underline;
     }
 </style>
 
 <!-- body tag already opened by header.php -->
 
-<div class="content-section">
+<main id="site-content" class="content-section" tabindex="-1">
     <div class="content-container">
         <div class="content-item registration-section">
             <div class="main-heading">
-                <h2>Hesap oluştur</h2>
+                <h1>Hesap oluştur</h1>
             </div>
 
             <div class="form-section">
                 <?php if (!empty($errors)): ?>
-                    <div class="form-alert form-alert-error">
+                    <div id="register-errors" class="form-alert form-alert-error" role="alert" tabindex="-1" autofocus>
+                        <ul>
                         <?php foreach ($errors as $error): ?>
-                            ✗ <?= htmlspecialchars($error) ?> 
+                            <li>
+                                <?php $error_field = array_search($error, $field_errors, true); ?>
+                                <?php if ($error_field !== false): ?>
+                                    <a href="#<?= htmlspecialchars($error_field, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($error) ?></a>
+                                <?php else: ?>
+                                    <?= htmlspecialchars($error) ?>
+                                <?php endif; ?>
+                            </li>
                         <?php endforeach; ?>
+                        </ul>
                     </div>
                 <?php endif; ?>
 
                 <?php if ($success): ?>
-                    <div class="form-alert form-alert-success">
+                    <div class="form-alert form-alert-success" role="status">
                         ✓ <?= htmlspecialchars($success_message ?: 'Kayıt başarılı! Lütfen e‑posta adresinizi doğrulamak için e‑posta kutunuzu kontrol edin.') ?>
                     </div>
                 <?php else: ?>
-                    <form method="post" action="<?= htmlspecialchars($_SERVER['REQUEST_URI'], ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
+                    <form method="post" action="<?= htmlspecialchars($_SERVER['REQUEST_URI'], ENT_QUOTES, 'UTF-8') ?>"<?= !empty($errors) ? ' aria-describedby="register-errors"' : '' ?>>
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
 
                         <div class="form-group">
@@ -388,11 +422,17 @@ include __DIR__ . '/includes/landing_header.php';
                             <input type="text"
                                    id="username"
                                    name="username"
+                                   autocomplete="username"
+                                   aria-describedby="username-help<?= isset($field_errors['username']) ? ' register-username-error' : '' ?>"
+                                   aria-invalid="<?= isset($field_errors['username']) ? 'true' : 'false' ?>"
                                    minlength="3"
                                    maxlength="50"
                                    required
                                    value="<?= isset($_POST['username']) ? htmlspecialchars((string)$_POST['username'], ENT_QUOTES, 'UTF-8') : '' ?>">
-                            <small>Kullanıcı adı en az 3, en fazla 50 karakter olmalıdır.</small>
+                            <small id="username-help">Kullanıcı adı en az 3, en fazla 50 karakter olmalıdır.</small>
+                            <?php if (isset($field_errors['username'])): ?>
+                                <p id="register-username-error" class="field-error"><?= htmlspecialchars($field_errors['username']) ?></p>
+                            <?php endif; ?>
                         </div>
 
                         <div class="form-group">
@@ -400,9 +440,15 @@ include __DIR__ . '/includes/landing_header.php';
                             <input type="email"
                                    id="email"
                                    name="email"
+                                   autocomplete="email"
+                                   aria-invalid="<?= isset($field_errors['email']) ? 'true' : 'false' ?>"
+                                   <?= isset($field_errors['email']) ? 'aria-describedby="register-email-error"' : '' ?>
                                    maxlength="100"
                                    required
                                    value="<?= isset($_POST['email']) ? htmlspecialchars((string)$_POST['email'], ENT_QUOTES, 'UTF-8') : '' ?>">
+                            <?php if (isset($field_errors['email'])): ?>
+                                <p id="register-email-error" class="field-error"><?= htmlspecialchars($field_errors['email']) ?></p>
+                            <?php endif; ?>
                         </div>
 
                         <div class="form-group">
@@ -410,21 +456,27 @@ include __DIR__ . '/includes/landing_header.php';
                             <input type="password"
                                    id="password"
                                    name="password"
+                                   autocomplete="new-password"
+                                   aria-describedby="register-password-help<?= isset($field_errors['password']) ? ' register-password-error' : '' ?>"
+                                   aria-invalid="<?= isset($field_errors['password']) ? 'true' : 'false' ?>"
                                    minlength="<?= MIN_PASSWORD_LENGTH ?>"
                                    required>
+                            <small id="register-password-help">Şifreniz en az <?= MIN_PASSWORD_LENGTH ?> karakter olmalıdır.</small>
+                            <?php if (isset($field_errors['password'])): ?>
+                                <p id="register-password-error" class="field-error"><?= htmlspecialchars($field_errors['password']) ?></p>
+                            <?php endif; ?>
                         </div>
 
                         <!-- CAPTCHA – identical to landing.php -->
                         <div class="form-group">
-                            <label for="captcha">Güvenlik Kodu</label>
-                            <?php render_captcha(); // prints <img> + hidden token field ?>
+                            <?php render_captcha($field_errors['captcha'] ?? null); ?>
                         </div>
 
                         <div class="form-group">
                             <button type="submit" class="btn btn-primary">Kayıt Ol</button>
                         </div>
 
-                        <div class="form-group agreement-text" style="margin-top:10px;">
+                        <div class="form-group agreement-text">
     Kaydol'a tıklayarak <a href="<?= rules_url() ?>" target="_blank"><?= t('rules_and_terms') ?></a>,
     <a href="<?= privacy_url() ?>" target="_blank"><?= t('privacy_policy') ?></a> ve
     <a href="<?= kvkk_url() ?>" target="_blank"><?= t('kvkk_policy') ?></a>'ni okuduğunuzu ve
@@ -435,8 +487,6 @@ include __DIR__ . '/includes/landing_header.php';
             </div>
         </div>
     </div>
-</div>
+</main>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>
-</body>
-</html>

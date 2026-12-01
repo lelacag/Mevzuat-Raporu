@@ -73,12 +73,35 @@ try {
     <?php if (is_admin() || admin_has_perm(null, 'manage_bad_words')): ?>
     <a href="<?= BASE_PATH ?>/admin/badwords.php" class="<?= $active === 'badwords' ? 'active' : '' ?>">Kötü Kelimeler</a>
 <?php endif; ?>
+    <?php if (is_admin() || admin_has_perm(null, 'manage_nlp_corrections')): ?>
+    <?php
+    $nlp_pending_count = 0;
+    try {
+        $nlpTrainLib = dirname(__DIR__) . '/turkce-nlp-demo/nlp_training_lib.php';
+        if (is_readable($nlpTrainLib)) {
+            require_once $nlpTrainLib;
+            if (function_exists('nlp_training_pending_count')) {
+                $nlp_pending_count = nlp_training_pending_count();
+            }
+        }
+    } catch (Throwable $e) {
+        $nlp_pending_count = 0;
+    }
+    ?>
+    <a href="<?= BASE_PATH ?>/turkce-nlp-demo/corrections-admin.php" class="<?= strpos($path, 'corrections-admin.php') !== false ? 'active' : '' ?>">NLP Düzeltmeleri</a>
+    <a href="<?= BASE_PATH ?>/turkce-nlp-demo/training-admin.php" class="<?= strpos($path, 'training-admin.php') !== false ? 'active' : '' ?>">
+        NLP İnceleme
+        <?php if ($nlp_pending_count > 0): ?>
+            <span class="notification-badge"><?= (int) $nlp_pending_count ?></span>
+        <?php endif; ?>
+    </a>
+<?php endif; ?>
     <?php if (is_admin() || admin_has_perm(null, 'manage_billing') || admin_has_perm(null, 'view_billing_reports')): ?>
     <a href="<?= BASE_PATH ?>/admin/premium_users.php" class="<?= ($active === 'premium' && strpos($_SERVER['REQUEST_URI'], 'premium_settings.php') === false) ? 'active' : '' ?>">Premium Yönetimi</a>
     <?php /* IAP Status nav entry removed; module inactive. Restore when IAP_ENABLED=true. */ ?>
     <a href="<?= BASE_PATH ?>/admin/premium_settings.php" class="<?= strpos($_SERVER['REQUEST_URI'], 'premium_settings.php') !== false ? 'active' : '' ?>">Premium Ayarları</a>
 <?php endif; ?>
-    <?php if (is_admin() || admin_has_perm(null, 'manage_events')): ?>
+    <?php if (is_admin() || admin_has_perm(null, 'manage_events') || admin_has_perm(null, 'approve_events')): ?>
     <a href="<?= BASE_PATH ?>/admin/events.php" class="<?= strpos($_SERVER['REQUEST_URI'], 'events.php') !== false ? 'active' : '' ?>">Etkinlikler</a>
 <?php endif; ?>
     <?php if (is_admin() || admin_has_perm(null, 'manage_notifications')): ?>

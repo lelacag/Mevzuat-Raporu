@@ -251,11 +251,11 @@ if (!$current_user_id || !$has_premium) {
         <main class="content-area form-centered">
             <div class="events-container">
                 <header class="events-header">
-                    <h1 class="section-title">📅 Etkinlik Güncellemeleri</h1>
+                    <h1 class="section-title">📅 Etkinlikler</h1>
                 </header>
                 <div class="premium-prompt">
                     <h2>⭐ Premium Özellik</h2>
-                    <p>Etkinlik güncellemelerini görmek için premium üye olmalısınız!</p>
+                    <p>Etkinlikleri görmek için premium üye olmalısınız!</p>
                     <a href="<?= premium_url() ?>">Premium'a Geçin</a>
                 </div>
             </div>
@@ -286,29 +286,13 @@ try {
     $page_error = 'Etkinlikler yüklenirken dahili bir hata oluştu. Sunucu günlüklerini kontrol edin.';
 }
 
-// Separate upcoming and past events
-$now = new DateTime();
-$upcoming = [];
-$past = [];
-
-foreach ($events as $event) {
-    $event_date = new DateTime($event['event_date']);
-    if ($event_date >= $now) {
-        $upcoming[] = $event;
-    } else {
-        $past[] = $event;
-    }
-}
-
 // If `id` is passed, route to the dedicated detail page
 if (!empty($_GET['id'])) {
     header('Location: ' . event_view_url(intval($_GET['id'])));
     exit;
 }
 
-
-
-
+$now = new DateTime();
 
 ?>
 
@@ -317,27 +301,17 @@ if (!empty($_GET['id'])) {
 <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/events.css?v=<?= $events_ver ?>">
 
 
-<?php
-$can_manage_events = function_exists('admin_has_perm') && admin_has_perm(null, 'manage_events');
-$add_event_url = BASE_PATH . '/admin/events.php?action=create';
-if (!empty($sid_requested)) {
-    $add_event_url .= '&sid=' . rawurlencode($sid_requested);
-}
-?>
 <div class="main-container single-column page-events">
-    <main class="content-area form-centered">
+            <main class="content-area form-centered">
         <div class="events-container">
             <header class="events-header">
-                <div class="events-header-row">
-                    <h1 class="section-title">Etkinlikler</h1>
-                    <?php if ($can_manage_events): ?>
-                        <a class="btn-add-event" href="<?= htmlspecialchars($add_event_url, ENT_QUOTES, 'UTF-8') ?>">+ Etkinlik Ekle</a>
-                    <?php endif; ?>
-                </div>
+                <h1 class="section-title">Etkinlikler</h1>
             </header>
 
+            <!-- Dev inline token/revoke UI removed for non-admin pages -->
+
             <?php if (!empty($page_error)): ?>
-                <div class="events-error">
+                <div style="background:#fff4e6;border:1px solid #ffd8a8;padding:10px;margin:10px 0;border-radius:6px;color:#8a4b00;">
                     <strong>Hata:</strong> <?= htmlspecialchars($page_error, ENT_QUOTES, 'UTF-8') ?>
                 </div>
             <?php endif; ?>
@@ -345,35 +319,25 @@ if (!empty($sid_requested)) {
             <?php if (count($events) > 0): ?>
                 <section class="events-section">
                     <div class="events-grid">
-                    <?php foreach (array_merge($upcoming, $past) as $event):
-                        $is_past = strtotime($event['event_date']) < time();
+                    <?php foreach ($events as $event):
+                        $is_past = false;
+                        try { $is_past = (new DateTime($event['event_date'])) < $now; } catch (Exception $e) { /* ignore */ }
                     ?>
-                        <article class="event-card<?= $is_past ? ' past' : '' ?>">
+                        <div class="event-card<?= $is_past ? ' past' : '' ?>">
                             <div class="event-header">
-                                <h2 class="event-title">
-                                    <a href="<?= htmlspecialchars(event_view_url($event['id'], $event['title']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8') ?></a>
-                                </h2>
+                                <h3 class="event-title"><a href="<?= htmlspecialchars(event_view_url($event['id'], $event['title'])) ?>" style="color:inherit;text-decoration:none;"><?= htmlspecialchars($event['title']) ?></a></h3>
                                 <div class="event-date">📅 <?= date('d.m.Y H:i', strtotime($event['event_date'])) ?></div>
                             </div>
-                            <?php if (!empty($event['description'])): ?>
-                                <p class="event-description"><?= nl2br(linkify_text($event['description'])) ?></p>
-                            <?php endif; ?>
-                            <div class="event-meta">
-                                Oluşturan: @<?= htmlspecialchars($event['creator_username'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                                <?php if (!empty($event['creator_event_code']) && ($current_user_id === (int)$event['created_by'] || is_admin() || $can_manage_events)): ?>
-                                    · <strong>Kod:</strong> <code><?= htmlspecialchars($event['creator_event_code'], ENT_QUOTES, 'UTF-8') ?></code>
-                                <?php endif; ?>
-                            </div>
-                        </article>
+                            <p class="event-description"><?= nl2br(linkify_text($event['description'])) ?></p>
+                            <div class="event-meta">Oluşturan: @<?= htmlspecialchars($event['creator_username']) ?>
+                                <?php if (!empty($event['creator_event_code']) && ($current_user_id === (int)$event['created_by'] || is_admin())): ?> · <strong>Kod:</strong> <code><?= htmlspecialchars($event['creator_event_code']) ?></code><?php endif; ?></div>
+                        </div>
                     <?php endforeach; ?>
                     </div>
                 </section>
             <?php else: ?>
                 <div class="empty-state">
                     <p>Şu anda aktif etkinlik bulunmuyor.</p>
-                    <?php if ($can_manage_events): ?>
-                        <p><a class="btn-add-event" href="<?= htmlspecialchars($add_event_url, ENT_QUOTES, 'UTF-8') ?>">+ Etkinlik Ekle</a></p>
-                    <?php endif; ?>
                 </div>
             <?php endif; ?>
         </div>

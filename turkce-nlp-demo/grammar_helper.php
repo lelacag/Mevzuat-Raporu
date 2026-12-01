@@ -28,6 +28,7 @@ function suggest_grammar_suggestion(string $text): array {
 
     $command = [
         '/usr/bin/java',
+        '-XX:-UseBASE64Intrinsics',
         '-Xmx512m',
         '-Dfile.encoding=UTF-8',
         '-Dstdout.encoding=UTF-8',
@@ -696,6 +697,18 @@ function fix_turkish_typos(string $text): string {
     // Fix other potential typos
     $text = preg_replace("/A['\"]slan\b/u", 'Arslan', $text);
     $text = preg_replace("/a['\"]slan\b/u", 'Arslan', $text);
+
+    // Copula fragment after a clause/quote: "di" → "idi" (not "diş").
+    $text = preg_replace('/(?<!\p{L})[Dd][iı]\b/u', 'idi', $text);
+
+    // Allah / Teala orthography (also in Java lexicon; keep web-path safety net)
+    $text = preg_replace('/\b[Aa]llhutela\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\b[Aa]llahuteala\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\b[Aa]llahüteala\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\b[Aa]llahüteâlâ\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\bAllahü\s+Teal[aâ]\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\bAllah\s+u\s+Teal[aâ]\b/u', 'Allahutaala', $text);
+    $text = preg_replace('/\bAllahu\s+Teal[aâ]\b/u', 'Allahutaala', $text);
     
     // Fix: refetti -> reddetti
     $text = preg_replace('/\brefetti\b/u', 'reddetti', $text);
@@ -768,16 +781,15 @@ function capitalize_sentences(string $text): string {
         $endsSentence = preg_match('/[.?!…]$/u', $part);
         
         if ($capitalizeNext && $part !== '' && !ctype_space($part[0])) {
-            // Don't capitalize words that should stay lowercase in certain contexts
-            // e.g., "fesli adam" - fesli is an adjective, not a proper noun at sentence start
-            $lowercaseWord = mb_strtolower($part, 'UTF-8');
-            // Check if the part starts with "fesli" followed by any word starting with "adam"
-            if (!preg_match('/^fesli\s+adam/u', $lowercaseWord)) {
-                // Capitalize first letter of this part
-                $part = mb_ucfirst(mb_strtolower($part, 'UTF-8'), 'UTF-8');
-            } else {
-                // Keep the original case (e.g., fesli adam stays as fesli adam)
-                $part = $lowercaseWord;
+            // Capitalize ONLY the first letter. Do not lowercase the rest of the
+            // sentence — that destroys proper nouns (Allahutaala, Hakkâri, etc.)
+            // and multi-word lexicon casing already applied by Java.
+            $trimLeft = ltrim($part);
+            $leadWs = substr($part, 0, strlen($part) - strlen($trimLeft));
+            if ($trimLeft !== '') {
+                $first = mb_substr($trimLeft, 0, 1, 'UTF-8');
+                $rest = mb_substr($trimLeft, 1, null, 'UTF-8');
+                $part = $leadWs . mb_strtoupper($first, 'UTF-8') . $rest;
             }
         }
         
@@ -803,34 +815,41 @@ function capitalize_turkish_proper_nouns(string $text): string {
     });
     
     foreach ($properNouns as $name) {
-        // Special case: "fesli" should only be capitalized when it's NOT followed by a noun (like "adam")
-        // i.e., we want to capitalize "Fesli" when standalone but keep "fesli adam" as is
+        $quoted = preg_quote($name, '/');
+        $capitalized = mb_ucfirst($name, 'UTF-8');
+        // Rebuild from captured groups so the trailing delimiter (often a space)
+        // cannot be dropped. Older $4 replacements glued Feslibir / Fesliile.
+        $keepTrail = static function (array $m) use ($capitalized): string {
+            return $m[1] . $capitalized . ($m[3] ?? '');
+        };
+
         if ($name === 'fesli') {
-            // Capitalize "fesli" only when NOT followed by space+noun root
-            // Match: start or non-letter, then fesli, then NOT (space + noun starting with adam/kadın/etc), then non-letter or end
-            $pattern = '/(^|[^\p{L}])(' . preg_quote($name, '/') . ')(?!\s+adam)([^\p{L}]|$)/u';
-            $replacement = '$1' . mb_ucfirst($name, 'UTF-8') . '$4';
-            $text = preg_replace($pattern, $replacement, $text);
-            
-            // Also handle apostrophe cases like "Fesli'ye" but NOT "fesli adam'a"
-            $pattern = '/(^|[^\p{L}])(' . preg_quote($name) . ')(?!\s+adam)([' . "'\x{2019}\x{2018}" . '])/u';
-            $replacement = '$1' . mb_ucfirst($name, 'UTF-8') . '$4';
-            $text = preg_replace($pattern, $replacement, $text);
+            // Proper "Fesli" except adjective "fesli adam…".
+            $text = preg_replace_callback(
+                '/(^|[^\p{L}])(' . $quoted . ')(?!\s+adam)([^\p{L}]|$)/iu',
+                $keepTrail,
+                $text
+            );
+            $text = preg_replace_callback(
+                '/(^|[^\p{L}])(' . $quoted . ')(?!\s+adam)([' . "'\x{2019}\x{2018}" . '])/iu',
+                $keepTrail,
+                $text
+            );
             continue;
         }
-        
-        // Case-insensitive regex to find word boundaries
-        // Match the name as a whole word, preceded by non-word char or start, followed by non-word char or end
-        $pattern = '/(^|[^\p{L}])(' . preg_quote($name, '/') . ')([^\p{L}]|$)/u';
-        $replacement = '$1' . mb_ucfirst($name, 'UTF-8') . '$3';
-        $text = preg_replace($pattern, $replacement, $text);
-        
-        // Also handle apostrophe cases like "Arslan'a"
-        $pattern = '/(^|[^\p{L}])(' . preg_quote($name) . ')([' . "'\x{2019}\x{2018}" . '])/u';
-        $replacement = '$1' . mb_ucfirst($name, 'UTF-8') . '$3';
-        $text = preg_replace($pattern, $replacement, $text);
+
+        $text = preg_replace_callback(
+            '/(^|[^\p{L}])(' . $quoted . ')([^\p{L}]|$)/iu',
+            $keepTrail,
+            $text
+        );
+        $text = preg_replace_callback(
+            '/(^|[^\p{L}])(' . $quoted . ')([' . "'\x{2019}\x{2018}" . '])/iu',
+            $keepTrail,
+            $text
+        );
     }
-    
+
     return $text;
 }
 
@@ -847,31 +866,27 @@ function restore_turkish_punctuation(string $text): string {
     $text = preg_replace('/[ \t]+/u', ' ', $text);
     $text = preg_replace('/ *\n */u', "\n", $text);
     
-    // Ensure there's proper spacing before certain punctuation
-    // Add space before: ? ! (if not already preceded by space)
-    $text = preg_replace('/([^ \n\t\p{P}])([?!])/u', '$1 $2', $text);
+    // No space before terminal ? ! . … (Turkish/English convention).
+    $text = preg_replace('/\s+([?!…])/u', '$1', $text);
+    $text = preg_replace('/\s+\.(?=\s|$)/u', '.', $text);
     
-    // Add space after: . , ; : (if not already followed by space or newline)
-    $text = preg_replace('/([.,;:])([^ \n\t\p{P}])/u', '$1 $2', $text);
+    // Add space after: . , ; : (if not already followed by space, newline, or closing quote/paren)
+    $text = preg_replace('/([.,;:])([^\s\n\t\p{P}])/u', '$1 $2', $text);
     
     // Fix double spaces created by above
     $text = preg_replace('/  +/u', ' ', $text);
     
     // Add period at the end if missing (for sentences that look complete)
     // Only add if the text ends with a letter or number and doesn't already have ending punctuation
-    if (preg_match('/[\p{L}\p{N}]([^\p{P}]|$)$/u', $text)) {
+    if (preg_match('/[\p{L}\p{N}]$/u', rtrim($text))) {
         $text = rtrim($text) . '.';
     }
     
     // Note: Quote handling is done separately in fix_turkish_quotes()
     
-    // Fix common Turkish-specific issues
-    // Clitics like "de", "da", "ki", "mi", "mu", "mü", "mı" should stick to previous word
-    $text = preg_replace('/([\p{L}]) (de|da|ki|mi|mu|mü|mı)$/u', '$1$2', $text);
-    
-    // Fix spacing before question particles that should be attached
-    // Common question particles in Turkish: mı, mi, mu, mü
-    $text = preg_replace('/(\p{L}) (m[ıiüu])/u', '$1$2', $text);
+    // Turkish free particles mı/mi/mu/mü MUST stay separate from the host word.
+    // Never glue them (older code produced "Bilemedikmi"). Java already peels
+    // glued forms; PHP only preserves spacing and never re-attaches particles.
     
     // Clean up any remaining double spaces
     $text = preg_replace('/  +/u', ' ', $text);
@@ -890,15 +905,10 @@ function post_process_suggestion(string $suggestion): string {
     
     // Then, capitalize proper nouns
     $suggestion = capitalize_turkish_proper_nouns($suggestion);
-    
-    // Fix: Zemberek may capitalize "Fesli" before nouns - we need to lowercase it
-    // e.g., "Fesli adam" -> "fesli adam"
-    $suggestion = preg_replace('/\bFesli\s+adam\b/u', 'fesli adam', $suggestion);
-    $suggestion = preg_replace('/\bFesli\s+adamla\b/u', 'fesli adamla', $suggestion);
-    $suggestion = preg_replace('/\bFesli\s+adamı\b/u', 'fesli adamı', $suggestion);
-    $suggestion = preg_replace('/\bFesli\s+adama\b/u', 'fesli adama', $suggestion);
-    $suggestion = preg_replace('/\bFesli\s+adamdan\b/u', 'fesli adamdan', $suggestion);
-    
+
+    // Adjective "fesli adam…" stays lowercase; proper "Fesli" stays title-case.
+    $suggestion = preg_replace('/\bFesli\s+(adam(?:la|ı|a|dan|ın|ıla)?)\b/u', 'fesli $1', $suggestion);
+
     return $suggestion;
 }
 

@@ -17,6 +17,10 @@ if ($tab === 'kullanici') {
     $tab = 'users';
 }
 $render_tab = ($tab === 'users') ? 'kullanici' : $tab;
+$is_user_view = $tab === 'users' || in_array($view, ['newest_users', 'active_users'], true);
+if ($is_user_view) {
+    ensure_user_profile_image_column();
+}
 
 // Pagination settings
 $items_per_page = 40;
@@ -24,6 +28,8 @@ $offset = ($page - 1) * $items_per_page;
 
 // Prepare search query
 $search_results = [];
+$search_polls = [];
+$poll_options = [];
 $user_results = [];
 $group_results = [];
 $search_title = '';
@@ -50,6 +56,7 @@ if ($view === 'user_posts') {
             SELECT COUNT(*) as total
             FROM posts
             WHERE user_id = ? AND deleted_at IS NULL AND parent_id IS NULL
+              AND (scheduled_at IS NULL OR scheduled_at <= UTC_TIMESTAMP())
         ");
         $count_stmt->execute([$target_user['id']]);
         $total_count = $count_stmt->fetch()['total'];
@@ -67,6 +74,7 @@ if ($view === 'user_posts') {
              LEFT JOIN posts r ON p.id = r.parent_id AND r.deleted_at IS NULL
              LEFT JOIN likes ul ON p.id = ul.post_id AND ul.user_id = ?
              WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.parent_id IS NULL
+               AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
              GROUP BY p.id
              ORDER BY p.created_at DESC
              LIMIT ? OFFSET ?
@@ -77,7 +85,7 @@ if ($view === 'user_posts') {
 } elseif ($view === 'newest_users') {
     $search_title = 'Yeni Üyeler';
     $stmt = query(
-        "SELECT id, username, created_at FROM users WHERE deleted_at IS NULL AND email_verified = 1 ORDER BY created_at DESC LIMIT 50"
+        "SELECT id, username, profile_image, bio, created_at, is_online, show_online_indicator FROM users WHERE deleted_at IS NULL AND email_verified = 1 ORDER BY created_at DESC LIMIT 50"
     );
     $user_results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } elseif ($view === 'active_users') {
@@ -96,7 +104,7 @@ if ($view === 'user_posts') {
     
     // Get paginated results
     $stmt = $pdo->prepare("
-        SELECT DISTINCT u.id, u.username, u.is_online, u.last_activity, COUNT(p.id) as post_count
+        SELECT DISTINCT u.id, u.username, u.profile_image, u.bio, u.created_at, u.is_online, u.show_online_indicator, u.last_activity, COUNT(p.id) as post_count
         FROM users u
         JOIN posts p ON u.id = p.user_id
         WHERE u.is_online = 1 AND u.email_verified = 1 AND p.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
@@ -119,6 +127,7 @@ if ($view === 'user_posts') {
         FROM posts p
         WHERE p.deleted_at IS NULL 
           AND p.parent_id IS NULL
+          AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
           AND p.content LIKE ?
     ");
     $count_stmt->execute(['%#' . $active_tag . '%']);
@@ -139,6 +148,7 @@ if ($view === 'user_posts') {
          LEFT JOIN likes ul ON p.id = ul.post_id AND ul.user_id = ?
          WHERE p.deleted_at IS NULL 
            AND p.parent_id IS NULL
+           AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
            AND p.content LIKE ?
          GROUP BY p.id
          ORDER BY relevance_score DESC, p.created_at DESC
@@ -154,15 +164,17 @@ if ($view === 'user_posts') {
     }
     $target_user = get_user_by_username($username);
     if (!$target_user) {
-        $search_title = 'Kullanıcı Bulunamadi';
+        $search_title = 'Kullanıcı Bulunamadı';
         $search_results = [];
     } else {
-        $search_title = '@' . htmlspecialchars($username) . "'nin Anketleri";
+        $search_title = '@' . htmlspecialchars($username) . ' · Anketler';
         $pdo = db_connect();
         $count_stmt = $pdo->prepare("SELECT COUNT(*) as total FROM polls WHERE user_id = ?");
         $count_stmt->execute([$target_user['id']]);
         $total_count = $count_stmt->fetch()['total'];
-        $total_pages = ceil($total_count / $items_per_page);
+        $total_pages = max(1, (int)ceil($total_count / $items_per_page));
+        $page = min($page, $total_pages);
+        $offset = ($page - 1) * $items_per_page;
 
         $stmt = $pdo->prepare("SELECT pol.*, p.content as post_content, p.id as post_id, gp.content as gp_content, gp.id as group_post_id, g.slug as group_slug
             FROM polls pol
@@ -174,12 +186,21 @@ if ($view === 'user_posts') {
             LIMIT ? OFFSET ?");
         $stmt->execute([$target_user['id'], $items_per_page, $offset]);
         $search_polls = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($search_polls) {
+            $poll_ids = array_column($search_polls, 'id');
+            $placeholders = implode(',', array_fill(0, count($poll_ids), '?'));
+            $opts = $pdo->prepare("SELECT poll_id, id, text, votes_count FROM poll_options WHERE poll_id IN ($placeholders) ORDER BY id ASC");
+            $opts->execute($poll_ids);
+            foreach ($opts->fetchAll(PDO::FETCH_ASSOC) as $option) {
+                $poll_options[$option['poll_id']][] = $option;
+            }
+        }
     }
 } elseif ($tab === 'users' && $search_query) {
     // User search
     $search_title = 'Kullanıcılar: "' . htmlspecialchars($search_query) . '"';
     $stmt = query(
-        "SELECT id, username, created_at, is_online
+        "SELECT id, username, profile_image, bio, created_at, is_online, show_online_indicator
          FROM users
          WHERE deleted_at IS NULL
            AND email_verified = 1
@@ -219,6 +240,7 @@ if ($view === 'user_posts') {
          LEFT JOIN likes ul ON p.id = ul.post_id AND ul.user_id = ?
          WHERE p.deleted_at IS NULL 
            AND p.parent_id IS NULL
+           AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
            AND (p.content LIKE ?)
          GROUP BY p.id
          ORDER BY p.created_at DESC
@@ -228,10 +250,23 @@ if ($view === 'user_posts') {
     $search_results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
+if (!empty($search_results) && isset($search_results[0]['content'])) {
+    $search_ids = array_column($search_results, 'id');
+    $search_articles = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($search_ids) : [];
+    $search_images = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($search_ids) : [];
+    foreach ($search_results as &$search_post) {
+        $search_post['article'] = $search_articles[$search_post['id']] ?? null;
+        if (!isset($search_post['image'])) {
+            $search_post['image'] = $search_images[$search_post['id']] ?? null;
+        }
+    }
+    unset($search_post);
+}
+
 $csrf_token = generate_csrf_token();
 ?>
 
-<div class="main-container">
+<div class="main-container search-layout">
     <!-- Left Sidebar -->
     <aside class="sidebar sidebar-left">
         <div class="sidebar-section">
@@ -257,7 +292,7 @@ $csrf_token = generate_csrf_token();
         </div>
     </aside>
 
-    <main class="content-area">
+    <main id="site-content" class="content-area" tabindex="-1">
         <h1 class="section-title">🔍 Arama</h1>
 
           <!-- Tabs (no JS) -->
@@ -267,7 +302,7 @@ $csrf_token = generate_csrf_token();
                 $qparam = $query ? ('&q=' . urlencode($query)) : '';
             ?>
                 <a href="<?= $base ?>?tab=posts<?= $qparam ?>" 
-                    class="tab <?= $tab==='posts' && $view!== 'newest_users' ? 'tab-active' : '' ?>">
+                    class="tab <?= $tab==='posts' && !$is_user_view && $view !== 'user_polls' ? 'tab-active' : '' ?>">
                 Gönderiler
             </a>
                 <a href="<?= $base ?>?tab=tags<?= $qparam ?>" 
@@ -275,21 +310,26 @@ $csrf_token = generate_csrf_token();
                 Etiketler
             </a>
                 <a href="<?= $base ?>?tab=kullanici<?= $qparam ?>" 
-                    class="tab <?= ($tab==='users' || $view==='newest_users') ? 'tab-active' : '' ?>">
+                    class="tab <?= $is_user_view ? 'tab-active' : '' ?>">
                 Kullanıcılar
             </a>
                 <a href="<?= $base ?>?tab=groups<?= $qparam ?>" 
                     class="tab <?= $tab==='groups' ? 'tab-active' : '' ?>">
                 Topluluklar
             </a>
+            <?php if ($view === 'user_polls'): ?>
+                <a href="<?= search_url() ?>?view=user_polls&amp;username=<?= urlencode($username) ?>" class="tab tab-active" aria-current="page">Anketler</a>
+            <?php endif; ?>
         </div>
         
         <!-- Search Form -->
         <div class="post-form-container mb-20">
-            <form method="GET" action="<?= search_url() ?>" class="form-padded">
+            <form method="GET" action="<?= search_url() ?>" class="form-padded search-form" role="search">
                 <input type="hidden" name="tab" value="<?= htmlspecialchars($render_tab) ?>">
+                <label for="search-query" class="sr-only">Arama</label>
                 <input 
-                    type="text" 
+                    type="search"
+                    id="search-query"
                     name="q" 
                     placeholder="<?= $tab==='tags' ? 'Etiket ara (# ile veya # olmadan)' : ($tab==='users' ? 'Kullanıcı ara' : ($tab==='groups' ? 'Grup ara' : 'Gönderi ara')) ?>" 
                     value="<?= htmlspecialchars($query) ?>"
@@ -301,9 +341,9 @@ $csrf_token = generate_csrf_token();
 
         <?php if ($search_title): ?>
             <h2 class="results-header">
-                <?php if ($view === 'newest_users'): ?>
-                    <?= $search_title ?> (<?= count($user_results) ?> kullanıcı)
-                <?php elseif ($tab === 'users'): ?>
+                <?php if ($view === 'user_polls'): ?>
+                    <?= $search_title ?> (<?= (int)($total_count ?? 0) ?> anket)
+                <?php elseif ($is_user_view): ?>
                     <?= $search_title ?> (<?= count($user_results) ?> kullanıcı)
                 <?php elseif ($tab === 'groups'): ?>
                     <?= $search_title ?> (<?= count($group_results) ?> grup)
@@ -315,31 +355,45 @@ $csrf_token = generate_csrf_token();
 
         <!-- Search Results -->
         <div class="posts-feed">
-            <?php if ($view === 'newest_users' || $view === 'active_users' || $tab === 'users'): ?>
+            <?php if ($is_user_view): ?>
                 <?php if (empty($user_results)): ?>
                     <div class="empty-state">
-                        <p>Henüz kullanıcı bulunamadı.</p>
+                        <?php if ($search_query): ?>
+                            <p>Aramanızla eşleşen kullanıcı bulunamadı.</p>
+                            <a href="<?= search_url() ?>?tab=kullanici">Aramayı temizle</a>
+                        <?php elseif ($view === 'newest_users' || $view === 'active_users'): ?>
+                            <p>Henüz kullanıcı bulunamadı.</p>
+                        <?php else: ?>
+                            <p>Kullanıcı bulmak için kullanıcı adıyla arama yapın.</p>
+                        <?php endif; ?>
                     </div>
                 <?php else: ?>
-                    <div style="padding:10px 15px;">
-                        <ul class="sidebar-list">
+                    <ul class="search-user-list">
                             <?php foreach ($user_results as $u): ?>
-                                <li>
-                                    <div class="user-item">
-                                        <a href="<?= profile_url($u['username']) ?>">@<?= htmlspecialchars($u['username']) ?></a>
-                                        <?php if ($view === 'active_users'): ?>
-                                            <span class="online-status" style="margin-left:auto;">
-                                                <span class="status-dot <?= (!empty($u['is_online'])) ? 'online' : 'offline' ?>"></span>
+                                <li class="search-user-result">
+                                    <a href="<?= htmlspecialchars(profile_url($u['username']), ENT_QUOTES, 'UTF-8') ?>" class="search-user-link">
+                                        <?= render_user_avatar($u, 48, 'search-user-avatar', false) ?>
+                                        <span class="search-user-info">
+                                            <span class="search-user-name">@<?= htmlspecialchars($u['username']) ?></span>
+                                            <?php if (!empty(trim($u['bio'] ?? ''))): ?>
+                                                <span class="search-user-bio"><?= htmlspecialchars(mb_strimwidth($u['bio'], 0, 160, '…')) ?></span>
+                                            <?php endif; ?>
+                                            <span class="search-user-meta">
+                                                <?php if (!empty($u['is_online'])): ?>
+                                                    <span class="search-user-online"><span class="status-dot online" aria-hidden="true"></span>Çevrimiçi</span>
+                                                <?php endif; ?>
+                                                <?php if ($view === 'active_users'): ?>
+                                                    <span><?= (int)$u['post_count'] ?> gönderi</span>
+                                                <?php else: ?>
+                                                    <span>Katılım: <?= date('d.m.Y', strtotime($u['created_at'])) ?></span>
+                                                <?php endif; ?>
                                             </span>
-                                            <span class="count-badge" style="margin-left:4px;"><?= $u['post_count'] ?></span>
-                                        <?php else: ?>
-                                            <span class="text-muted" style="margin-left:auto;font-size:10px;"><?= date('d.m.Y', strtotime($u['created_at'])) ?></span>
-                                        <?php endif; ?>
-                                    </div>
+                                        </span>
+                                        <span class="search-user-arrow" aria-hidden="true">→</span>
+                                    </a>
                                 </li>
                             <?php endforeach; ?>
-                        </ul>
-                    </div>
+                    </ul>
                     
                     <!-- Pagination for Active Users -->
                     <?php if ($view === 'active_users' && $total_pages > 1): ?>
@@ -359,7 +413,7 @@ $csrf_token = generate_csrf_token();
                             
                             for ($i = $start_page; $i <= $end_page; $i++) {
                                 if ($i == $page) {
-                                    echo '<span style="padding:6px 10px;background:#5a9a3c;color:#fff;border-radius:3px;font-weight:bold;">' . $i . '</span>';
+                                    echo '<span style="padding:6px 10px;background:#407b28;color:#fff;border-radius:3px;font-weight:bold;">' . $i . '</span>';
                                 } else {
                                     echo '<a href="?view=active_users&page=' . $i . '" style="padding:6px 10px;border:1px solid #ddd;border-radius:3px;text-decoration:none;color:#666;">' . $i . '</a>';
                                 }
@@ -380,46 +434,99 @@ $csrf_token = generate_csrf_token();
                     <?php endif; ?>
                 <?php endif; ?>
             <?php elseif ($view === 'user_polls'): ?>
+                <?php if ($target_user): ?>
+                    <div class="search-poll-author">
+                        <?= render_user_avatar($target_user, 40, 'search-poll-avatar') ?>
+                        <div class="search-poll-author-info">
+                            <a href="<?= htmlspecialchars(profile_url($target_user['username']), ENT_QUOTES, 'UTF-8') ?>" class="search-user-name">@<?= htmlspecialchars($target_user['username']) ?></a>
+                            <span class="muted small">En yeni anketlerden başlayarak</span>
+                        </div>
+                        <a href="<?= htmlspecialchars(profile_url($target_user['username']), ENT_QUOTES, 'UTF-8') ?>" class="btn-outline">Profili Gör</a>
+                    </div>
+                <?php endif; ?>
                 <?php if (empty($search_polls)): ?>
                     <div class="empty-state">
-                        <p>Bu kullanıcıya ait anket bulunamadı.</p>
+                        <p><?= $target_user ? 'Bu kullanıcıya ait anket bulunamadı.' : 'Kullanıcı bulunamadı.' ?></p>
+                        <a href="<?= search_url() ?>?tab=kullanici">Kullanıcı ara</a>
                     </div>
                 <?php else: ?>
+                    <div class="search-poll-list">
                     <?php foreach ($search_polls as $pol): ?>
-                        <div class="card-box padded" style="margin-bottom:12px;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <div style="font-weight:600;">
-                                    <?= htmlspecialchars($pol['title'] ?: ($pol['post_content'] ?? $pol['gp_content'] ?? 'Anket')) ?>
+                        <?php
+                            $opt_rows = $poll_options[$pol['id']] ?? [];
+                            $total_votes = (int)array_sum(array_column($opt_rows, 'votes_count'));
+                            $poll_title = trim($pol['title'] ?? '');
+                            $poll_content = trim(strip_tags($pol['post_content'] ?? $pol['gp_content'] ?? ''));
+                            $poll_title = $poll_title !== '' ? $poll_title : ($poll_content !== '' ? $poll_content : 'Anket');
+                            $poll_slug = ($pol['slug'] ?? '') ?: (generate_slug($poll_title) . '-' . (int)$pol['id']);
+                            $poll_url = BASE_PATH . '/anket/' . rawurlencode($poll_slug) . '/' . (int)$pol['id'];
+                        ?>
+                        <article class="search-poll-card" aria-labelledby="search-poll-title-<?= (int)$pol['id'] ?>">
+                            <header class="search-poll-card-header">
+                                <span class="search-poll-label">Anket</span>
+                                <time class="muted small" datetime="<?= htmlspecialchars(date('c', strtotime($pol['created_at'])), ENT_QUOTES, 'UTF-8') ?>"><?= format_time($pol['created_at']) ?></time>
+                            </header>
+                            <h3 class="search-poll-title" id="search-poll-title-<?= (int)$pol['id'] ?>">
+                                <a href="<?= htmlspecialchars($poll_url, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($poll_title) ?></a>
+                            </h3>
+                            <?php if ($poll_content !== '' && $poll_content !== $poll_title): ?>
+                                <p class="search-poll-description"><?= htmlspecialchars(mb_strimwidth($poll_content, 0, 240, '…')) ?></p>
+                            <?php endif; ?>
+                            <?php if ($opt_rows): ?>
+                                <style nonce="<?= htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8') ?>">
+                                <?php foreach ($opt_rows as $o): ?>
+                                    .search-poll-fill-<?= (int)$o['id'] ?> { width: <?= $total_votes ? round((int)$o['votes_count'] / $total_votes * 100, 1) : 0 ?>%; }
+                                <?php endforeach; ?>
+                                </style>
+                                <div class="search-poll-options">
+                                    <?php foreach ($opt_rows as $o): ?>
+                                        <?php $percentage = $total_votes ? round((int)$o['votes_count'] / $total_votes * 100, 1) : 0; ?>
+                                        <div class="poll-result-row">
+                                            <div class="poll-result-header">
+                                                <span class="poll-result-text"><?= htmlspecialchars($o['text']) ?></span>
+                                                <span class="poll-result-stats"><?= $percentage ?>% · <?= (int)$o['votes_count'] ?> oy</span>
+                                            </div>
+                                            <div class="poll-bar" aria-hidden="true">
+                                                <div class="poll-bar-fill search-poll-fill-<?= (int)$o['id'] ?>"></div>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
                                 </div>
-                                <div class="muted small">
-                                    <?= format_time($pol['created_at']) ?>
+                            <?php else: ?>
+                                <p class="muted small">Bu anketin seçenekleri bulunamadı.</p>
+                            <?php endif; ?>
+                            <footer class="search-poll-card-footer">
+                                <span class="search-poll-total"><?= $total_votes ?> oy · <?= count($opt_rows) ?> seçenek</span>
+                                <div class="search-poll-actions">
+                                    <?php if (!empty($pol['post_id'])): ?>
+                                        <a href="<?= htmlspecialchars(get_post_url($pol['post_id'], $target_user['username']), ENT_QUOTES, 'UTF-8') ?>" class="btn-outline">Gönderiyi Gör</a>
+                                    <?php elseif (!empty($pol['group_post_id'])): ?>
+                                        <a href="<?= htmlspecialchars(group_post_url($pol['group_slug'] ?? '', $pol['group_post_id']), ENT_QUOTES, 'UTF-8') ?>" class="btn-outline">Grup Gönderisini Gör</a>
+                                    <?php endif; ?>
+                                    <a href="<?= htmlspecialchars($poll_url, ENT_QUOTES, 'UTF-8') ?>" class="btn-post">Anketi Gör →</a>
                                 </div>
-                            </div>
-                            <div style="margin-top:8px;">
-                                <?php
-                                    $opts = $pdo->prepare("SELECT id, text, votes_count FROM poll_options WHERE poll_id = ? ORDER BY id ASC");
-                                    $opts->execute([$pol['id']]);
-                                    $opt_rows = $opts->fetchAll(PDO::FETCH_ASSOC);
-                                    foreach ($opt_rows as $o) {
-                                        echo '<div style="padding:6px 0;">' . htmlspecialchars($o['text']) . ' <span class="muted">(' . (int)$o['votes_count'] . ')</span></div>';
-                                    }
-                                ?>
-                            </div>
-                            <div style="margin-top:8px;">
-                                <?php if (!empty($pol['post_id'])): ?>
-                                    <a href="<?= htmlspecialchars(get_post_url($pol['post_id'], $profile_user['username'])) ?>" class="btn-outline">Gönderiyi Gör</a>
-                                <?php elseif (!empty($pol['group_post_id'])): ?>
-                                    <a href="<?= htmlspecialchars(group_post_url($pol['group_slug'] ?? '', $pol['group_post_id'])) ?>" class="btn-outline">Grup Gönderisini Gör</a>
-                                <?php endif; ?>
-                            </div>
-                        </div>
+                            </footer>
+                        </article>
                     <?php endforeach; ?>
+                    </div>
+                    <?php if ($total_pages > 1): ?>
+                        <?php $poll_page_url = search_url() . '?view=user_polls&username=' . urlencode($username) . '&page='; ?>
+                        <nav class="search-poll-pagination" aria-label="Anket sayfaları">
+                            <?php if ($page > 1): ?>
+                                <a href="<?= htmlspecialchars($poll_page_url . ($page - 1), ENT_QUOTES, 'UTF-8') ?>" class="btn-outline" rel="prev">← Önceki</a>
+                            <?php endif; ?>
+                            <span class="muted small">Sayfa <?= $page ?> / <?= $total_pages ?></span>
+                            <?php if ($page < $total_pages): ?>
+                                <a href="<?= htmlspecialchars($poll_page_url . ($page + 1), ENT_QUOTES, 'UTF-8') ?>" class="btn-outline" rel="next">Sonraki →</a>
+                            <?php endif; ?>
+                        </nav>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php elseif ($tab === 'groups'): ?>
                 <?php if (empty($group_results) && $query): ?>
                     <div class="empty-state">
                         <p>Aramanızla eşleşen grup bulunamadı.</p>
-                        <a href="<?= search_url() ?>?tab=groups" style="color:#5a9a3c;">← Aramayı temizle</a>
+                        <a href="<?= search_url() ?>?tab=groups" style="color:#407b28;">← Aramayı temizle</a>
                     </div>
                 <?php elseif (empty($group_results)): ?>
                     <div class="empty-state">
@@ -448,7 +555,7 @@ $csrf_token = generate_csrf_token();
                 <?php if (empty($search_results) && ($tag || $query)): ?>
                     <div class="empty-state">
                         <p>Aramanızla eşleşen gönderi bulunamadı.</p>
-                        <a href="<?= search_url() ?>" style="color:#5a9a3c;">← Aramayı temizle</a>
+                        <a href="<?= search_url() ?>" style="color:#407b28;">← Aramayı temizle</a>
                     </div>
                 <?php elseif (empty($search_results)): ?>
                     <div class="empty-state">

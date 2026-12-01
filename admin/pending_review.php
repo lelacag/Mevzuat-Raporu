@@ -16,6 +16,7 @@ include __DIR__ . '/_header.php';
 require_once __DIR__ . '/_nav.php';
 
 $pending_posts = get_pending_posts();
+$articles_by_post = batch_get_articles_for_posts(array_column($pending_posts, 'id'));
 $threshold = get_similarity_threshold();
 ?>
 
@@ -47,6 +48,7 @@ $threshold = get_similarity_threshold();
 
         <?php foreach ($pending_posts as $post): ?>
             <?php 
+            $article = $articles_by_post[(int)$post['id']] ?? null;
             // Re-check suspicious content to show details
             $suspicious = check_suspicious_content($post['content']);
             ?>
@@ -59,8 +61,16 @@ $threshold = get_similarity_threshold();
                     <span class="status-pill">İNCELEME BEKLİYOR</span>
                 </div>
 
-                <div class="panel-muted"> 
-                    <?= nl2br(htmlspecialchars($post['content'])) ?>
+                <div class="panel-muted">
+                    <?php if ($article): ?>
+                        <strong><?= htmlspecialchars($article['title']) ?></strong>
+                        <?php if (!empty($article['subtitle'])): ?>
+                            <div><?= htmlspecialchars($article['subtitle']) ?></div>
+                        <?php endif; ?>
+                        <div><?= nl2br(htmlspecialchars($article['body'])) ?></div>
+                    <?php else: ?>
+                        <?= nl2br(htmlspecialchars($post['content'])) ?>
+                    <?php endif; ?>
                 </div>
 
                 <?php if (!empty($suspicious['matched_words'])): ?>

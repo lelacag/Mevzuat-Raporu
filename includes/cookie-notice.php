@@ -10,11 +10,12 @@ $cookie_accepted = isset($_COOKIE['cookie_notice_accepted']) || (!empty($GLOBALS
 
 if (!$cookie_accepted):
 ?>
-<div id="cookie-notice" class="cookie-notice">
+<div id="cookie-notice" class="cookie-notice" role="region" aria-label="Çerez bildirimi">
     <div class="cookie-notice-content">
         <p class="cookie-notice-text">
             Bu site, temel işlevsellik için çerezler kullanır. 
             <a href="<?= cookie_policy_url() ?>" class="cookie-notice-link">Daha fazla bilgi</a>
+            <a href="<?= privacy_url() ?>" rel="privacy-policy" class="cookie-notice-link">Gizlilik Politikası</a>
         </p>
         <div class="cookie-notice-actions">
             <form method="POST" class="cookie-notice-action-form">

@@ -42,7 +42,7 @@ if ($action === 'approve') {
     
 } elseif ($action === 'approve_only') {
     // Approve post without adding to whitelist
-    query("UPDATE posts SET review_status = 'approved' WHERE id = ?", [$post_id]);
+    approve_post_review($post_id, $admin_id);
     $_SESSION['flash'] = 'Gönderi onaylandı.';
     
 } else {

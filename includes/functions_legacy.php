@@ -16,6 +16,8 @@
 if (!function_exists('db_connect')) {
     require_once __DIR__ . '/db.php';
 }
+require_once __DIR__ . '/../modules/tests.php';
+require_once __DIR__ . '/../modules/mentions.php';
 // Initialize global $pdo to a valid PDO instance if missing
 try {
     if (!isset($pdo) || $pdo === null) {
@@ -251,6 +253,17 @@ function event_view_url($id, $title = '') {
     return BASE_PATH . '/event_view.php?id=' . intval($id);
 }
 } // end guard: event_view_url
+
+if (!function_exists('event_attendees_url')) {
+function event_attendees_url($id, $title = '') {
+    if (use_clean_urls()) {
+        $slug = $title !== '' ? generate_slug($title) : 'etkinlik';
+        if ($slug === '') $slug = 'etkinlik';
+        return BASE_PATH . '/katilimcilar/' . $slug . '/' . intval($id);
+    }
+    return BASE_PATH . '/event_attendees.php?id=' . intval($id);
+}
+} // end guard: event_attendees_url
 
 
 if (!function_exists('search_url')) {
@@ -558,7 +571,7 @@ function get_random_posts($count = 3, $candidates = 300) {
  * No JavaScript required; output is inline SVG.
  */
 if (!function_exists('render_sparkline_svg')) {
-function render_sparkline_svg(array $data, $width = 420, $height = 80, $color = '#5a9a3c') {
+function render_sparkline_svg(array $data, $width = 420, $height = 80, $color = '#407b28') {
     if (empty($data)) {
         return '<div class="card-box padded">No data</div>';
     }
@@ -605,7 +618,7 @@ function render_sparkline_svg(array $data, $width = 420, $height = 80, $color = 
  * $items is an array of ['label' => string, 'value' => int]
  */
 if (!function_exists('render_bar_chart_svg')) {
-function render_bar_chart_svg(array $items, $width = 360, $bar_height = 18, $color = '#5a9a3c') {
+function render_bar_chart_svg(array $items, $width = 360, $bar_height = 18, $color = '#407b28') {
     if (empty($items)) return '<div class="card-box padded">Veri yok</div>';
 
     $max = max(array_column($items, 'value')) ?: 1;
@@ -1100,6 +1113,21 @@ function ensure_announcements_columns() {
         error_log('[ANNOUNCEMENTS] ensure columns error (send_at): ' . $e->getMessage());
     }
 
+    foreach ([
+        'email_subject' => 'VARCHAR(255) DEFAULT NULL',
+        'email_greeting' => 'TEXT NULL',
+        'email_signoff' => 'TEXT NULL',
+    ] as $column => $definition) {
+        try {
+            $existing = query("SHOW COLUMNS FROM announcements LIKE '$column'")->fetch(PDO::FETCH_ASSOC);
+            if (!$existing) {
+                query("ALTER TABLE announcements ADD COLUMN `$column` $definition");
+            }
+        } catch (Exception $e) {
+            error_log('[ANNOUNCEMENTS] ensure columns error (' . $column . '): ' . $e->getMessage());
+        }
+    }
+
     try {
         query("ALTER TABLE announcements MODIFY id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT");
     } catch (Exception $e) {
@@ -1331,7 +1359,7 @@ function create_user_invitations($sender_id, array $emails) {
                 "INSERT INTO user_invitations (invited_by,email,token) VALUES (?,?,?)"
             );
             $stmt->execute([$sender_id,$e,$token]);
-            send_invite_email($e, $token);
+            send_invite_email($e, $token, $sender_id);
             $out['created']++;
         } catch (Exception $x) {
             $out['skipped'][] = $e;
@@ -1343,7 +1371,7 @@ function create_user_invitations($sender_id, array $emails) {
 
 
 if (!function_exists('send_invite_email')) {
-function send_invite_email($email, $token) {
+function send_invite_email($email, $token, $sender_id = null) {
     $link = full_url(invite_url($token));
     $subj = SITE_NAME . " - Davetiniz var";
     $body = "Merhaba,\n\n" .
@@ -1351,6 +1379,13 @@ function send_invite_email($email, $token) {
             $link . "\n\n" .
             "Bağlantı 30 gün geçerlidir.";
     if (defined('MAIL_ENABLED') && MAIL_ENABLED) {
+        $sender = $sender_id ? get_user($sender_id) : null;
+        if ($sender && trim((string)($sender['profile_image'] ?? '')) !== '') {
+            $body = render_standard_email($subj, $body, render_email_avatar(
+                get_user_avatar_image_url($sender),
+                $sender['username']
+            ));
+        }
         return send_email($email, $subj, $body);
     }
     return false;
@@ -1419,6 +1454,7 @@ function send_group_invite_email(string $email, array $group, string $invite_url
             'site_name' => htmlspecialchars(SITE_NAME, ENT_QUOTES, 'UTF-8'),
             'site_url' => htmlspecialchars(rtrim(SITE_URL, '/') . BASE_PATH, ENT_QUOTES, 'UTF-8'),
             'group_name' => htmlspecialchars($group['name'], ENT_QUOTES, 'UTF-8'),
+            'avatar_html' => render_email_avatar(get_group_avatar_image_url($group) ?? '', $group['name']),
             'sender_name' => htmlspecialchars(get_user($group['created_by'])['username'] ?? 'Bir kullanıcı', ENT_QUOTES, 'UTF-8'),
             'recipient_name' => $recipient_name,
             'recipient_name_text' => $recipient_name !== '' ? ' ' . $recipient_name : '',
@@ -1437,7 +1473,7 @@ function send_group_invite_email(string $email, array $group, string $invite_url
 
 
 if (!function_exists('send_invite_reminder_email')) {
-function send_invite_reminder_email($email, $token) {
+function send_invite_reminder_email($email, $token, $sender_id = null) {
     $link = full_url(invite_url($token));
     $subj = SITE_NAME . " - Davet hatırlatması";
     $body = "Merhaba,\n\n" .
@@ -1445,6 +1481,13 @@ function send_invite_reminder_email($email, $token) {
             $link . "\n\n" .
             "Bu hatırlatma haftalık olarak gönderilmektedir.";
     if (defined('MAIL_ENABLED') && MAIL_ENABLED) {
+        $sender = $sender_id ? get_user($sender_id) : null;
+        if ($sender && trim((string)($sender['profile_image'] ?? '')) !== '') {
+            $body = render_standard_email($subj, $body, render_email_avatar(
+                get_user_avatar_image_url($sender),
+                $sender['username']
+            ));
+        }
         return send_email($email, $subj, $body);
     }
     return false;
@@ -1476,7 +1519,7 @@ function send_weekly_invite_reminders() {
         }
 
         // send reminder
-        send_invite_reminder_email($inv['email'], $inv['token']);
+        send_invite_reminder_email($inv['email'], $inv['token'], $inv['invited_by']);
         query(
             "UPDATE user_invitations SET last_reminder_at=NOW(), reminder_count=reminder_count+1 WHERE id=?",
             [$inv['id']]
@@ -1903,6 +1946,7 @@ function approve_post_review($post_id, $admin_id, $words_to_approve = []) {
     foreach ($words_to_approve as $word) {
         approve_word($word, $admin_id);
     }
+    notify_thread_reply($post_id);
     
     return true;
 }
@@ -1922,11 +1966,52 @@ function is_valid_emoji($char) {
 }
 UNUSED_END post_validation_helpers */
 
+if (!function_exists('ensure_user_avatar_dir')) {
+function ensure_user_avatar_dir($user_id) {
+    $user_id = (int)$user_id;
+    $candidate_dirs = [
+        __DIR__ . '/../uploads/avatars/' . $user_id,
+        __DIR__ . '/../uploads/avatars',
+        __DIR__ . '/../tmp/avatars/' . $user_id,
+        __DIR__ . '/../assets/uploads/avatars/' . $user_id,
+        sys_get_temp_dir() . '/site-avatars/' . $user_id,
+    ];
+
+    foreach ($candidate_dirs as $dir) {
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+        }
+        if (is_dir($dir) && is_writable($dir)) {
+            return $dir;
+        }
+    }
+
+    return false;
+}
+}
+
+if (!function_exists('ensure_user_profile_image_column')) {
+function ensure_user_profile_image_column() {
+    static $checked = false;
+    if ($checked) return;
+    try {
+        $col = query("SHOW COLUMNS FROM users LIKE 'profile_image'");
+        if (!$col->fetch()) {
+            query("ALTER TABLE users ADD COLUMN `profile_image` VARCHAR(255) NULL");
+        }
+        $checked = true;
+    } catch (Exception $e) {
+        error_log('[USERS] ensure_user_profile_image_column error: ' . $e->getMessage());
+    }
+}
+} // end guard: ensure_user_profile_image_column
+
 // Get user by ID
 if (!function_exists('get_user')) {
 function get_user($user_id) {
+    ensure_user_profile_image_column();
     // use NULL AS event_code so code runs even if DB column isn't yet migrated
-    $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, last_activity FROM users WHERE id = ? AND deleted_at IS NULL", [$user_id]);
+    $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, profile_image, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, show_online_indicator, last_activity FROM users WHERE id = ? AND deleted_at IS NULL", [$user_id]);
     return $stmt->fetch();
 }
 } // end guard: get_user
@@ -1935,14 +2020,15 @@ function get_user($user_id) {
 // Get user by username
 if (!function_exists('get_user_by_username')) {
 function get_user_by_username($username) {
+    ensure_user_profile_image_column();
     ensure_user_slug_column();
     try {
-        $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, last_activity, slug FROM users WHERE username = ? AND deleted_at IS NULL", [$username]);
+        $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, profile_image, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, show_online_indicator, last_activity, slug FROM users WHERE username = ? AND deleted_at IS NULL", [$username]);
         return $stmt->fetch();
     } catch (Exception $e) {
         // slug column may be missing in old schema; ignore and return basic user without slug
         try {
-            $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, last_activity FROM users WHERE username = ? AND deleted_at IS NULL", [$username]);
+            $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, profile_image, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, show_online_indicator, last_activity FROM users WHERE username = ? AND deleted_at IS NULL", [$username]);
             return $stmt->fetch();
         } catch (Exception $_) {
             return false;
@@ -1951,9 +2037,180 @@ function get_user_by_username($username) {
 }
 } // end guard: get_user_by_username
 
+if (!function_exists('get_user_avatar_image_url')) {
+function get_user_avatar_image_url($user = null, $fallback = null) {
+    $raw = '';
+    if (is_array($user)) {
+        $raw = (string)($user['profile_image'] ?? '');
+    } elseif (is_object($user)) {
+        $raw = (string)($user->profile_image ?? '');
+    } elseif (is_string($user)) {
+        $raw = $user;
+    }
+
+    $raw = trim($raw);
+    if ($raw === '') {
+        return $fallback ?: (BASE_PATH . '/assets/default-avatar.svg');
+    }
+
+    if (preg_match('#^https?://#i', $raw)) {
+        return $raw;
+    }
+
+    $normalized = str_replace('\\', '/', $raw);
+    $normalized = preg_replace('#/\./#', '/', $normalized);
+    $normalized = preg_replace('#(?:^|/)[^/]+/\.\./#', '/', $normalized);
+    while (strpos($normalized, '/../') !== false) {
+        $normalized = preg_replace('#/[^/]+/\.\./#', '/', $normalized);
+    }
+
+    $root_dir = realpath(__DIR__ . '/..');
+    if ($root_dir && strpos($normalized, $root_dir) === 0) {
+        $relative = str_replace($root_dir . '/', '', $normalized);
+        return BASE_PATH . '/' . ltrim(str_replace('\\', '/', $relative), '/');
+    }
+
+    if (strpos($normalized, 'includes/../') === 0) {
+        $normalized = preg_replace('#^includes/\.\./#', '', $normalized);
+    }
+
+    if (strpos($normalized, '/') === 0) {
+        $probe = $root_dir ? ($root_dir . '/' . ltrim($normalized, '/')) : null;
+        if ($probe && file_exists($probe)) {
+            $relative = str_replace($root_dir . '/', '', $probe);
+            return BASE_PATH . '/' . ltrim(str_replace('\\', '/', $relative), '/');
+        }
+        return BASE_PATH . '/' . ltrim($normalized, '/');
+    }
+
+    if (strpos($normalized, '/uploads/') !== false || strpos($normalized, '/assets/') !== false || strpos($normalized, 'uploads/') === 0 || strpos($normalized, 'assets/') === 0) {
+        return BASE_PATH . '/' . ltrim($normalized, '/');
+    }
+
+    return BASE_PATH . '/' . ltrim($normalized, '/');
+}
+}
+
+if (!function_exists('render_user_avatar')) {
+/** Uses the caller's presence and visibility values without database lookups. */
+function render_user_avatar($user, $size = 40, $class = 'user-avatar', $link_to_profile = true, bool $lazy = false) {
+    $username = '';
+    $profile_image = '';
+    $is_online = false;
+
+    if (is_array($user)) {
+        $username = (string)($user['username'] ?? '');
+        $profile_image = (string)($user['profile_image'] ?? '');
+        $is_online = !empty($user['is_online']) && !empty($user['show_online_indicator']);
+    } elseif (is_object($user)) {
+        $username = (string)($user->username ?? '');
+        $profile_image = (string)($user->profile_image ?? '');
+        $is_online = !empty($user->is_online) && !empty($user->show_online_indicator);
+    } elseif (is_string($user)) {
+        $username = $user;
+    }
+
+    $profile_image = trim($profile_image);
+    $safe_username = $username !== '' ? $username : 'K';
+    $size = max(1, (int)$size);
+    $size_class = 'avatar-size-' . $size;
+    $frame_class = $is_online ? 'avatar-frame avatar-frame-online' : 'avatar-frame';
+    $status = $is_online ? ' — Çevrimiçi' : '';
+    $avatar_label = htmlspecialchars($safe_username . $status, ENT_QUOTES, 'UTF-8');
+    $class = htmlspecialchars($class, ENT_QUOTES, 'UTF-8');
+
+    if ($profile_image !== '') {
+        $avatar_url = get_user_avatar_image_url($user, BASE_PATH . '/assets/default-avatar.svg');
+        $image_label = htmlspecialchars($username . ' avatar' . $status, ENT_QUOTES, 'UTF-8');
+        $loading = $lazy ? ' width="' . $size . '" height="' . $size . '" loading="lazy" decoding="async"' : '';
+        $avatar_markup = '<span class="' . $frame_class . ' ' . $size_class . '"><img src="' . htmlspecialchars($avatar_url, ENT_QUOTES, 'UTF-8') . '" alt="' . $image_label . '" class="' . $class . ' ' . $size_class . '"' . $loading . ' /></span>';
+    } else {
+        $initial = mb_strtoupper(mb_substr($safe_username, 0, 1, 'UTF-8'), 'UTF-8');
+        $avatar_markup = '<span class="' . $frame_class . ' ' . $class . ' avatar-fallback ' . $size_class . '" role="img" aria-label="' . $avatar_label . '">' . htmlspecialchars($initial, ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+
+    if ($link_to_profile && $username !== '') {
+        return '<a href="' . htmlspecialchars(profile_url($username), ENT_QUOTES, 'UTF-8') . '" class="avatar-link" aria-label="' . $avatar_label . '">' . $avatar_markup . '</a>';
+    }
+    return $avatar_markup;
+}
+}
+
+if (!function_exists('ensure_group_avatar_dir')) {
+function ensure_group_avatar_dir($group_id) {
+    $group_id = (int)$group_id;
+    $candidate_dirs = [
+        __DIR__ . '/../uploads/group_avatars/' . $group_id,
+        __DIR__ . '/../uploads/group_avatars',
+        __DIR__ . '/../tmp/group_avatars/' . $group_id,
+        __DIR__ . '/../tmp/group_avatars',
+    ];
+
+    foreach ($candidate_dirs as $dir) {
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if (is_dir($dir) && is_writable($dir)) {
+            return $dir;
+        }
+    }
+
+    return false;
+}
+}
+
+if (!function_exists('get_group_avatar_image_url')) {
+function get_group_avatar_image_url($group, $fallback = null) {
+    $raw = '';
+    if (is_array($group)) {
+        $raw = (string)($group['icon'] ?? '');
+    } elseif (is_object($group)) {
+        $raw = (string)($group->icon ?? '');
+    } elseif (is_string($group)) {
+        $raw = $group;
+    }
+    $raw = trim($raw);
+    if ($raw === '') {
+        return $fallback;
+    }
+    // Reuse the same path normalization used for user avatars.
+    return get_user_avatar_image_url($raw, $fallback);
+}
+}
+
+if (!function_exists('render_group_avatar')) {
+function render_group_avatar($group, $size = 48, $class = 'group-avatar', $link_to_group = false) {
+    $name = '';
+    $slug = '';
+    if (is_array($group)) {
+        $name = (string)($group['name'] ?? '');
+        $slug = (string)($group['slug'] ?? '');
+    } elseif (is_object($group)) {
+        $name = (string)($group->name ?? '');
+        $slug = (string)($group->slug ?? '');
+    }
+
+    $size_class = 'avatar-size-' . max(1, (int)$size);
+    $avatar_url = get_group_avatar_image_url($group);
+
+    if ($avatar_url !== null && $avatar_url !== '') {
+        $markup = '<span class="avatar-frame group-avatar-frame ' . htmlspecialchars($size_class, ENT_QUOTES, 'UTF-8') . '"><img src="' . htmlspecialchars($avatar_url, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars($name) . '" class="' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . ' ' . htmlspecialchars($size_class, ENT_QUOTES, 'UTF-8') . '" /></span>';
+    } else {
+        $initial = mb_substr(trim($name) !== '' ? trim($name) : 'T', 0, 1, 'UTF-8');
+        $markup = '<span class="avatar-frame avatar-fallback group-avatar-fallback ' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . ' ' . htmlspecialchars($size_class, ENT_QUOTES, 'UTF-8') . '" aria-hidden="true">' . htmlspecialchars(mb_strtoupper($initial, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+
+    if ($link_to_group && $slug !== '') {
+        return '<a href="' . htmlspecialchars(group_url($slug), ENT_QUOTES, 'UTF-8') . '" class="avatar-link" aria-label="' . htmlspecialchars($name) . '">' . $markup . '</a>';
+    }
+    return $markup;
+}
+}
 
 if (!function_exists('ensure_user_slug_column')) {
 function ensure_user_slug_column() {
+    static $checked = false;
+    if ($checked) return;
     try {
         $col = query("SHOW COLUMNS FROM users LIKE 'slug'");
         if (!$col->fetch()) {
@@ -1963,6 +2220,7 @@ function ensure_user_slug_column() {
         if (!$idx->fetch()) {
             query("CREATE UNIQUE INDEX idx_users_slug ON users (slug)");
         }
+        $checked = true;
     } catch (Exception $e) {
         error_log('[USERS] ensure_user_slug_column error: ' . $e->getMessage());
     }
@@ -1996,18 +2254,42 @@ function generate_username_slug($username) {
 if (!function_exists('get_user_by_slug')) {
 function get_user_by_slug($slug) {
     ensure_user_slug_column();
+    ensure_user_profile_image_column();
     $slug_normalized = mb_strtolower(trim($slug), 'UTF-8');
 
-    $stmt = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, last_activity, slug FROM users WHERE LOWER(slug) = ? AND deleted_at IS NULL", [$slug_normalized]);
+    static $case_insensitive_slug = null;
+    if ($case_insensitive_slug === null) {
+        try {
+            $column = query("SHOW FULL COLUMNS FROM users WHERE Field = 'slug'")->fetch(PDO::FETCH_ASSOC);
+            $case_insensitive_slug = $column
+                && str_ends_with(strtolower((string)($column['Collation'] ?? '')), '_ci');
+        } catch (PDOException $e) {
+            error_log('[USERS] Unable to inspect slug collation: ' . $e->getMessage());
+            $case_insensitive_slug = false;
+        }
+    }
+
+    $columns = "id, username, bio, role, is_premium, premium_until, suspended_until, profile_image, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, show_online_indicator, last_activity, slug";
+    // Both comparisons use the unique slug index. The LOWER() check stops
+    // accent-insensitive collations from matching a different stored slug.
+    $stmt = $case_insensitive_slug
+        ? query("SELECT $columns FROM users WHERE slug = ? AND LOWER(slug) = ? AND deleted_at IS NULL", [$slug_normalized, $slug_normalized])
+        : query("SELECT $columns FROM users WHERE slug = ? AND deleted_at IS NULL", [$slug_normalized]);
     $user = $stmt->fetch();
     if ($user) {
         return $user;
     }
 
-    // fallback: compare generated slug against username for existing users
-    $stmt2 = query("SELECT id, username, bio, role, is_premium, premium_until, suspended_until, NULL AS event_code, created_at, email, notify_by_email, notify_on_mention, notify_on_reply, notify_on_report, notify_on_system, birthday, is_approved, is_online, last_activity, slug FROM users WHERE deleted_at IS NULL");
-    $rows = $stmt2->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $row) {
+    // generate_username_slug() only emits this shape, so other input (for
+    // example a spaced mention) cannot match the legacy fallback.
+    if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug_normalized)) {
+        return false;
+    }
+
+    // Legacy fallback for accounts created before slugs were stored. It only
+    // reads accounts without a slug (indexed), which the backfill empties.
+    $stmt2 = query("SELECT $columns FROM users WHERE (slug IS NULL OR slug = '') AND deleted_at IS NULL");
+    while ($row = $stmt2->fetch(PDO::FETCH_ASSOC)) {
         if (generate_username_slug($row['username']) === $slug_normalized) {
             return $row;
         }
@@ -2020,24 +2302,19 @@ function get_user_by_slug($slug) {
 if (!function_exists('update_user_slug')) {
 function update_user_slug($user_id, $username) {
     ensure_user_slug_column();
-    $slug = generate_username_slug($username);
-    try {
-        query("UPDATE users SET slug = ? WHERE id = ?", [$slug, $user_id]);
-    } catch (Exception $e) {
-        // If collision, add random suffix until unique
-        for ($i = 1; $i <= 5; $i++) {
-            $testSlug = $slug . '-' . $i;
-            try {
-                query("UPDATE users SET slug = ? WHERE id = ?", [$testSlug, $user_id]);
-                return $testSlug;
-            } catch (Exception $x) {
-                continue;
+    $base = generate_username_slug($username);
+    for ($attempt = 0; $attempt < 100; $attempt++) {
+        $suffix = $attempt === 0 ? '' : '-' . (int)$user_id . ($attempt === 1 ? '' : '-' . $attempt);
+        $slug = substr($base, 0, 255 - strlen($suffix)) . $suffix;
+        try {
+            query("UPDATE users SET slug = ? WHERE id = ?", [$slug, $user_id]);
+            return $slug;
+        } catch (PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) !== 1062 || $attempt === 99) {
+                throw $e;
             }
         }
-        error_log('[USERS] update_user_slug collision: ' . $e->getMessage());
-        return null;
     }
-    return $slug;
 }
 } // end guard: update_user_slug
 
@@ -2045,35 +2322,75 @@ function update_user_slug($user_id, $username) {
 // Premium: Check if user has active premium
 if (!function_exists('is_user_premium')) {
 function is_user_premium($user_id) {
+    $user_id = (int) $user_id;
+    if ($user_id <= 0) {
+        return false;
+    }
+
     $user = get_user($user_id);
-    if (!$user) return false;
+    if (!$user) {
+        return false;
+    }
 
     // Admin users should have access to premium features by default
     if (!empty($user['role']) && $user['role'] === 'admin') {
         return true;
     }
 
-    if (!$user['is_premium']) return false;
-
-    // Check if premium hasn't expired
-    if ($user['premium_until'] && strtotime($user['premium_until']) > time()) {
-        return true;
-    }
-
-    // Check for lifetime premium (premium_until is NULL)
-    if ($user['is_premium'] && !$user['premium_until']) {
-        return true;
-    }
-
-    // Premium expired, remove status
-    if ($user['premium_until'] && strtotime($user['premium_until']) <= time()) {
-        query("UPDATE users SET is_premium = 0 WHERE id = ?", [$user_id]);
+    if (empty($user['is_premium'])) {
         return false;
     }
 
+    // Active dated premium
+    if (!empty($user['premium_until']) && strtotime($user['premium_until']) > time()) {
+        return true;
+    }
+
+    // Lifetime premium (flag set, no end date)
+    if (empty($user['premium_until'])) {
+        return true;
+    }
+
+    // Premium expired: clear flag and related privileges
+    if (function_exists('clear_user_premium_privileges')) {
+        clear_user_premium_privileges($user_id);
+    } else {
+        query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+    }
     return false;
 }
 } // end guard: is_user_premium
+
+// Alias used by newer service layer
+if (!function_exists('is_premium')) {
+function is_premium($user_id) {
+    return is_user_premium($user_id);
+}
+} // end guard: is_premium
+
+/**
+ * Fully remove premium access for a user: flag, end date, and custom premium badge visibility.
+ * Custom badge rows are rejected (not deleted) so history remains for admin review.
+ */
+if (!function_exists('clear_user_premium_privileges')) {
+function clear_user_premium_privileges($user_id) {
+    $user_id = (int) $user_id;
+    if ($user_id <= 0) {
+        return;
+    }
+
+    query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+
+    try {
+        query(
+            "UPDATE user_custom_badges SET status = 'rejected' WHERE user_id = ? AND status IN ('approved', 'pending')",
+            [$user_id]
+        );
+    } catch (Exception $e) {
+        error_log('clear_user_premium_privileges badge clear failed user_id=' . $user_id . ': ' . $e->getMessage());
+    }
+}
+} // end guard: clear_user_premium_privileges
 
 
 // Premium: Get premium setting
@@ -2086,9 +2403,19 @@ function get_premium_setting($key, $default = null) {
 } // end guard: get_premium_setting
 
 
-// Premium: Get user's custom badge
+// Premium: Get user's custom badge (only while premium is active)
 if (!function_exists('get_user_custom_badge')) {
 function get_user_custom_badge($user_id) {
+    $user_id = (int) $user_id;
+    if ($user_id <= 0) {
+        return false;
+    }
+
+    // Custom premium badges are a premium privilege — never show after revoke/expiry
+    if (!is_user_premium($user_id)) {
+        return false;
+    }
+
     // table stores `status` rather than boolean; treat 'approved' as permitted
     $stmt = query("SELECT badge_text, badge_color FROM user_custom_badges WHERE user_id = ? AND status = 'approved' ORDER BY id DESC LIMIT 1", [$user_id]);
     return $stmt->fetch();
@@ -2436,8 +2763,10 @@ function outbound_link_url($url) {
 
 // Render simple rich text markers into safe HTML
 if (!function_exists('render_rich_text')) {
-function render_rich_text($text) {
+if (!function_exists('render_rich_text')) {
+function render_rich_text($text, $mentions = null) {
     if ($text === null) return '';
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
     // Escape first but preserve quotes so tag attributes like url="..." remain matchable by regex.
     // Individual callbacks will HTML-escape user content as needed.
     $t = htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8');
@@ -2468,12 +2797,7 @@ function render_rich_text($text) {
     }, $t);
 
     // Replace @mentions with profile links (safe inside the escaped HTML)
-    $t = preg_replace_callback('/@([A-Za-z0-9_-]+)/u', function($m){
-        $username = $m[1];
-        $url = profile_url($username);
-        $display = htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
-        return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
-    }, $t);
+    $t = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', 'render_mention_match', $t);
 
     // Code / KOD (optional lang) - accept [code] or [kod]
     $t = preg_replace_callback('/\[(?:code|kod)(?:=([A-Za-z0-9_+-]+))?\](.*?)\[\/(?:code|kod)\]/is', function($m){
@@ -2518,8 +2842,9 @@ function render_rich_text($text) {
         return '<img class="announcement-image" src="' . $urlEscaped . '" alt="" loading="lazy">';
     }, $t);
 
-    // Auto-link plain urls - also route via outbound, but skip URLs already inside generated HTML attributes/tags
-    $t = preg_replace_callback('@(?<!["\">\"])https?://[^\s<"]+@i', function($m){
+    // Consume generated tags and link/code blocks before matching text URLs.
+    $t = preg_replace_callback('~<(a|pre|code)\b[^>]*>.*?</\1>|<[^>]*>|https?://[^\s<"]+~is', function($m){
+        if ($m[0][0] === '<') return $m[0];
         $u = $m[0];
         $out = outbound_link_url($u);
         $display = htmlspecialchars($u, ENT_QUOTES);
@@ -2531,30 +2856,28 @@ function render_rich_text($text) {
     $t = nl2br($t);
     $t = str_replace('__NEWLINE__', "\n", $t);
 
-    return $t;
+    return restore_mention_resolution($t, $mention_tokens);
+}
 }
 } // end guard: render_rich_text
 
 
 // Linkify @mentions to profile URLs
 if (!function_exists('linkify_mentions')) {
-function linkify_mentions($text) {
+function linkify_mentions($text, $mentions = null) {
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
     // Escape first to avoid XSS, then replace @username with a safe anchor
     $escaped = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-    $result = preg_replace_callback('/@([A-Za-z0-9_-]+)/u', function($m) {
-        $username = $m[1];
-        $url = profile_url($username);
-        $display = htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
-        return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
-    }, $escaped);
-    return $result;
+    $result = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', 'render_mention_match', $escaped);
+    return restore_mention_resolution($result, $mention_tokens);
 }
 } // end guard: linkify_mentions
 
 
 // Linkify plain text: mentions and hashtags (handles Unicode hashtags)
 if (!function_exists('linkify_text')) {
-function linkify_text($text) {
+function linkify_text($text, $mentions = null) {
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
     // Normalize any pre-encoded entities so apostrophes don't become &#039; then #039 hashtags
     $text = html_entity_decode((string)$text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     // Escape once to avoid XSS, then replace patterns in the escaped string
@@ -2562,21 +2885,7 @@ function linkify_text($text) {
 
     // Mentions (support Unicode names and hyphens; optional one space-separated second term)
     $escaped = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', function($m) {
-        $username = trim($m[1]);
-        $url = profile_url($username);
-        $u = get_user_by_username($username) ?: get_user_by_slug($username);
-        if (!$u && strpos($username, ' ') !== false) {
-            list($first, $rest) = explode(' ', $username, 2);
-            $u = get_user_by_username($first) ?: get_user_by_slug($first);
-            if ($u) {
-                return '<a href="' . htmlspecialchars(profile_url($first), ENT_QUOTES, 'UTF-8') . '">@' . htmlspecialchars($first, ENT_QUOTES, 'UTF-8') . '</a> ' . htmlspecialchars($rest, ENT_QUOTES, 'UTF-8');
-            }
-        }
-        if ($u) {
-            $url = profile_url($u['username']);
-            return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">@' . htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8') . '</a>';
-        }
-        return htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
+        return render_mention_match($m, true);
     }, $escaped);
 
     // Hashtags (Unicode-aware) — never match the # inside HTML entities (e.g. &#039;)
@@ -2588,7 +2897,7 @@ function linkify_text($text) {
         return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
     }, $escaped);
 
-    return $escaped;
+    return restore_mention_resolution($escaped, $mention_tokens);
 }
 } // end guard: linkify_text
 
@@ -2632,7 +2941,7 @@ function get_user_top_level_post_count($user_id) {
 
 // Premium: Edit post (premium only - unlimited time)
 if (!function_exists('edit_post')) {
-function edit_post($user_id, $post_id, $new_content, $scheduled_at = null) {
+function edit_post($user_id, $post_id, $new_content, $scheduled_at = null, $mention_confirmation = null) {
     $post = query("SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL", [$post_id])->fetch(PDO::FETCH_ASSOC);
     if (!$post) {
             error_log("edit_post failed: post_not_found user={$user_id} post={$post_id}");
@@ -2651,7 +2960,7 @@ function edit_post($user_id, $post_id, $new_content, $scheduled_at = null) {
 
         // Explicit rookie block: disallow role='rookie' from editing posts UNLESS the user is Premium
         // Exception: owners may always edit their own future-scheduled posts
-        $is_future_scheduled = !empty($post['scheduled_at']) && strtotime($post['scheduled_at']) > time();
+        $is_future_scheduled = !empty($post['scheduled_at']) && (function_exists('schedule_post_utc_timestamp') ? schedule_post_utc_timestamp($post['scheduled_at']) : strtotime($post['scheduled_at'])) > time();
         $usercheck = get_user($user_id);
         if ($usercheck && isset($usercheck['role']) && $usercheck['role'] === 'rookie' && !is_user_premium($user_id) && !$is_future_scheduled) {
             error_log("edit_post failed: rookie_restricted user={$user_id} role=rookie post={$post_id}");
@@ -2681,9 +2990,17 @@ function edit_post($user_id, $post_id, $new_content, $scheduled_at = null) {
 
         $new_snapshot = mb_substr($clean_new, 0, 100 * 1024, 'UTF-8');
 
-        // Persist edit snapshot
-        if (!save_post_edit($post_id, $user_id, $prev_snapshot, $new_snapshot)) {
-            error_log('Failed to save post edit snapshot for post_id=' . $post_id . ' editor_id=' . $user_id);
+        if (mention_resolution_enabled() && $mention_confirmation === null) {
+            error_log('edit_post: mention confirmation was not supplied');
+            return ['error' => 'mention_confirmation_required'];
+        }
+        if ($mention_confirmation !== null
+            && (!is_array($mention_confirmation)
+                || !isset($mention_confirmation['text'], $mention_confirmation['mentions'])
+                || !is_array($mention_confirmation['mentions'])
+                || $mention_confirmation['text'] !== $clean_new)) {
+            error_log('edit_post: content changed after mention confirmation');
+            return ['error' => 'mention_confirmation_stale'];
         }
 
         // Validate scheduling update if present (module helper)
@@ -2696,11 +3013,29 @@ function edit_post($user_id, $post_id, $new_content, $scheduled_at = null) {
             $scheduled_at_sql = $schedule_validate['scheduled_at_sql'];
         }
 
-        // Update post content and flags
-        if ($scheduled_at_sql !== null) {
-            query("UPDATE posts SET content = ?, has_censored_words = ?, updated_at = NOW(), scheduled_at = ? WHERE id = ?", [$clean_new, $censored['has_bad_words'] ? 1 : 0, $scheduled_at_sql, $post_id]);
-        } else {
-            query("UPDATE posts SET content = ?, has_censored_words = ?, updated_at = NOW() WHERE id = ?", [$clean_new, $censored['has_bad_words'] ? 1 : 0, $post_id]);
+        $pdo_edit = db_connect();
+        try {
+            if ($mention_confirmation !== null) {
+                $pdo_edit->beginTransaction();
+            }
+            if (!save_post_edit($post_id, $user_id, $prev_snapshot, $new_snapshot)) {
+                error_log('Failed to save post edit snapshot for post_id=' . $post_id . ' editor_id=' . $user_id);
+            }
+            if ($scheduled_at_sql !== null) {
+                query("UPDATE posts SET content = ?, has_censored_words = ?, updated_at = NOW(), scheduled_at = ? WHERE id = ?", [$clean_new, $censored['has_bad_words'] ? 1 : 0, $scheduled_at_sql, $post_id]);
+            } else {
+                query("UPDATE posts SET content = ?, has_censored_words = ?, updated_at = NOW() WHERE id = ?", [$clean_new, $censored['has_bad_words'] ? 1 : 0, $post_id]);
+            }
+            if ($mention_confirmation !== null) {
+                save_mention_resolution($pdo_edit, 'post', $post_id, $clean_new, $mention_confirmation['mentions']);
+                $pdo_edit->commit();
+            }
+        } catch (Throwable $e) {
+            if ($pdo_edit->inTransaction()) {
+                $pdo_edit->rollBack();
+            }
+            error_log('edit_post: ' . $e->getMessage());
+            return ['error' => 'db_error'];
         }
 
         return ['success' => true, 'has_bad_words' => $censored['has_bad_words']];
@@ -2725,7 +3060,7 @@ function can_edit_post($user_id, $post_id) {
     }
 
     // Owner may edit their own future-scheduled posts as a special case
-    if (!empty($post['scheduled_at']) && strtotime($post['scheduled_at']) > time()) {
+    if (!empty($post['scheduled_at']) && (function_exists('schedule_post_utc_timestamp') ? schedule_post_utc_timestamp($post['scheduled_at']) : strtotime($post['scheduled_at'])) > time()) {
         return true;
     }
 
@@ -2736,9 +3071,13 @@ function can_edit_post($user_id, $post_id) {
 
 // Create a new post
 if (!function_exists('create_post')) {
-function create_post($user_id, $content, $parent_id = null, $scheduled_at = null) {
+function create_post($user_id, $content, $parent_id = null, $scheduled_at = null, $mention_confirmation = null) {
     if (empty(trim($content))) {
         return false;
+    }
+    if (mention_resolution_enabled() && $mention_confirmation === null) {
+        error_log('create_post: mention confirmation was not supplied');
+        return ['error' => 'mention_confirmation_required'];
     }
 
     $content = trim($content);
@@ -2795,6 +3134,13 @@ function create_post($user_id, $content, $parent_id = null, $scheduled_at = null
     $censored = censor_bad_words($first_chunk);
     $first_chunk = $censored['clean'];
     $has_bad_words = $censored['has_bad_words'];
+    if ($mention_confirmation !== null
+        && (!is_array($mention_confirmation)
+            || !isset($mention_confirmation['text'], $mention_confirmation['mentions'])
+            || !is_array($mention_confirmation['mentions'])
+            || $mention_confirmation['text'] !== $first_chunk)) {
+        throw new UnexpectedValueException('Post content changed after mention confirmation');
+    }
     
     // Check for suspicious content (bypass attempts)
     $suspicious_check = check_suspicious_content($first_chunk);
@@ -2817,24 +3163,28 @@ function create_post($user_id, $content, $parent_id = null, $scheduled_at = null
     query("INSERT INTO posts (user_id, content, parent_id, approved, has_censored_words, review_status, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?)", 
           [$user_id, $first_chunk, $parent_id, $approved, $has_bad_words ? 1 : 0, $review_status, $scheduled_at_sql]);
     $inserted_id = insert_id();
+    if ($mention_confirmation !== null) {
+        save_mention_resolution($pdo_cp, 'post', (int)$inserted_id, $first_chunk, $mention_confirmation['mentions']);
+        if (!$approved || $review_status === 'pending' || $scheduled_at_sql !== null) {
+            queue_mention_delivery($pdo_cp, 'post', (int)$inserted_id);
+        }
+    }
     
     // Only update replies_count and notify if the reply was auto-approved
     if ($parent_id && $approved) {
         query("UPDATE posts SET replies_count = replies_count + 1 WHERE id = ?", [$parent_id]);
         
-        // Create notification for reply
-        $post = get_post($parent_id);
-        if ($post && $post['user_id'] != $user_id) {
-            create_notification($post['user_id'], 'reply', $user_id, $parent_id);
-        }
+        notify_thread_reply($inserted_id);
     }
 
     // Notify mentioned users if the post was auto-approved
-    if ($approved) {
-        $mentioned = get_mentions($first_chunk);
-        foreach ($mentioned as $m) {
-            if ($m['id'] != $user_id) {
-                create_notification($m['id'], 'mention', $user_id, $inserted_id);
+    if ($approved && ($mention_confirmation === null || ($review_status !== 'pending' && $scheduled_at_sql === null))) {
+        $mentioned = $mention_confirmation === null
+            ? array_column(get_mentions($first_chunk), 'id')
+            : array_column($mention_confirmation['mentions'], 'user_id');
+        foreach (array_unique(array_filter($mentioned)) as $mentioned_id) {
+            if ($mentioned_id != $user_id && ($mention_confirmation === null || get_user($mentioned_id))) {
+                create_notification($mentioned_id, 'mention', $user_id, $inserted_id, null, $mention_confirmation !== null);
             }
         }
     }
@@ -3160,8 +3510,12 @@ function create_poll($user_id, $title, $post_id = null, $group_post_id = null, $
 
 
 if (!function_exists('update_poll')) {
-function update_poll($user_id, $poll_id, $title, $content, $options = []) {
+function update_poll($user_id, $poll_id, $title, $content, $options = [], $mentions = null) {
     $title = trim($title ?? '');
+    if (mention_resolution_enabled() && $mentions === null) {
+        error_log('update_poll: mention confirmation was not supplied');
+        return ['error' => 'mention_confirmation_required'];
+    }
 
     // Normalize options
     $norm = [];
@@ -3215,8 +3569,14 @@ function update_poll($user_id, $poll_id, $title, $content, $options = []) {
 
         if (!empty($poll['post_id'])) {
             $pdo->prepare("UPDATE posts SET content = ? WHERE id = ?")->execute([$content, $poll['post_id']]);
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, 'post', (int)$poll['post_id'], $content, $mentions);
+            }
         } elseif (!empty($poll['group_post_id'])) {
             $pdo->prepare("UPDATE group_posts SET content = ? WHERE id = ?")->execute([$content, $poll['group_post_id']]);
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, 'group_post', (int)$poll['group_post_id'], $content, $mentions);
+            }
         }
 
         $pdo->prepare("DELETE FROM poll_options WHERE poll_id = ?")->execute([$poll_id]);
@@ -3475,6 +3835,7 @@ function get_post($post_id, $viewer_id = null) {
     $row['like_count'] = (int)($row['likes_count'] ?? 0);
     $row['poll'] = get_poll_for_post($post_id);
     $row['test'] = get_test_for_post($post_id);
+    $row['article'] = function_exists('get_article_for_post') ? get_article_for_post($post_id) : null;
     // Hydrate attached photo
     if (!empty($row['image_id'])) {
         $img_map = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts([$post_id]) : [];
@@ -3527,7 +3888,7 @@ function get_posts_paginated($limit = 40, $viewer_id = null, $after = null, $bef
             // and for rookies allow their first ten posts to show to everyone. Also show
             // scheduled posts only to their owner (or past time to everyone).
             $where = "WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL"
-                    . " AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW() OR p.user_id = ?)"
+                    . " AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP() OR p.user_id = ?)"
                     . " AND (u.is_approved = 1 OR u.id = ?"
                     . " OR (u.role = 'rookie' AND ("
                     . "SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id"
@@ -3558,7 +3919,7 @@ function get_posts_paginated($limit = 40, $viewer_id = null, $after = null, $bef
         // Public view
         // public users: show approved users or first-ten posts by rookies
         $where = "WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL"
-                    . " AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())"
+                    . " AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())"
                     . " AND (u.is_approved = 1"
                     . " OR (u.role = 'rookie' AND ("
                     . "SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id"
@@ -3605,11 +3966,13 @@ function get_posts_paginated($limit = 40, $viewer_id = null, $after = null, $bef
     $post_ids = array_column($results, 'id');
     $polls_map  = function_exists('batch_get_polls_for_posts')  ? batch_get_polls_for_posts($post_ids)  : [];
     $tests_map  = function_exists('batch_get_tests_for_posts')  ? batch_get_tests_for_posts($post_ids)  : [];
+    $articles_map = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($post_ids) : [];
     $cc_map     = function_exists('batch_get_recursive_comment_counts') ? batch_get_recursive_comment_counts($post_ids) : [];
     $images_map = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($post_ids) : [];
     foreach ($results as &$r) {
         $r['poll']  = $polls_map[$r['id']]  ?? null;
         $r['test']  = $tests_map[$r['id']]  ?? null;
+        $r['article'] = $articles_map[$r['id']] ?? null;
         $r['image'] = $images_map[$r['id']] ?? null;
         if (isset($cc_map[$r['id']])) { $r['comment_count'] = $cc_map[$r['id']]; }
     }
@@ -3678,7 +4041,7 @@ function get_new_feed_count($viewer_id, $since) {
         // only count posts that the viewer would see
         $post_stmt = $pdo->prepare("SELECT COUNT(*) AS c FROM posts p JOIN users u ON p.user_id = u.id
             WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-                AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW() OR p.user_id = ?)
+                AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP() OR p.user_id = ?)
                 AND (u.is_approved = 1 OR u.id = ?
                      OR (u.role = 'rookie' AND (
                         SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id
@@ -3737,7 +4100,7 @@ function get_posts($limit = 50, $viewer_id = null) {
             FROM posts p 
             JOIN users u ON p.user_id = u.id 
             WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-                AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW() OR p.user_id = ?)
+                AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP() OR p.user_id = ?)
             ORDER BY p.created_at DESC LIMIT ?
         ", [$viewer_id, $viewer_id, $limit]);
         $rows = $stmt->fetchAll();
@@ -3762,7 +4125,7 @@ function get_posts($limit = 50, $viewer_id = null) {
         FROM posts p 
         JOIN users u ON p.user_id = u.id 
         WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-            AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())
+            AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
         ORDER BY p.created_at DESC LIMIT ?
     ", [$limit]);
     $rows = $stmt->fetchAll();
@@ -3784,6 +4147,7 @@ function get_posts($limit = 50, $viewer_id = null) {
 // Get posts by user (respect approval unless viewer is owner or admin)
 if (!function_exists('get_user_posts')) {
 function get_user_posts($user_id, $limit = 50, $viewer_id = null) {
+    if (function_exists('schedule_post_publish_due')) { schedule_post_publish_due(); }
     if ($viewer_id) {
         $viewer = get_user($viewer_id);
         if ($viewer && $viewer['role'] === 'admin') {
@@ -3795,15 +4159,17 @@ function get_user_posts($user_id, $limit = 50, $viewer_id = null) {
                 FROM posts p 
                 JOIN users u ON p.user_id = u.id 
                 WHERE p.user_id = ? AND p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL 
-                ORDER BY p.created_at DESC LIMIT ?
+                ORDER BY CASE WHEN p.scheduled_at IS NOT NULL AND p.scheduled_at <= UTC_TIMESTAMP() THEN p.scheduled_at ELSE p.created_at END DESC, p.id DESC LIMIT ?
             ", [$viewer_id, $user_id, $limit]);
             $rows = $stmt->fetchAll();
             $pids = array_column($rows, 'id');
             $pm = function_exists('batch_get_polls_for_posts') ? batch_get_polls_for_posts($pids) : [];
+            $am = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($pids) : [];
             $cc = function_exists('batch_get_recursive_comment_counts') ? batch_get_recursive_comment_counts($pids) : [];
             $im = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($pids) : [];
             foreach ($rows as &$r) {
                 $r['poll'] = $pm[$r['id']] ?? null;
+                $r['article'] = $am[$r['id']] ?? null;
                 $r['image'] = $im[$r['id']] ?? null;
                 if (isset($cc[$r['id']])) { $r['comment_count'] = $cc[$r['id']]; }
             }
@@ -3820,15 +4186,17 @@ function get_user_posts($user_id, $limit = 50, $viewer_id = null) {
                 FROM posts p 
                 JOIN users u ON p.user_id = u.id 
                 WHERE p.user_id = ? AND p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL 
-                ORDER BY p.created_at DESC LIMIT ?
+                ORDER BY CASE WHEN p.scheduled_at IS NOT NULL AND p.scheduled_at <= UTC_TIMESTAMP() THEN p.scheduled_at ELSE p.created_at END DESC, p.id DESC LIMIT ?
             ", [$viewer_id, $user_id, $limit]);
             $rows = $stmt->fetchAll();
             $pids = array_column($rows, 'id');
             $pm = function_exists('batch_get_polls_for_posts') ? batch_get_polls_for_posts($pids) : [];
+            $am = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($pids) : [];
             $cc = function_exists('batch_get_recursive_comment_counts') ? batch_get_recursive_comment_counts($pids) : [];
             $im = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($pids) : [];
             foreach ($rows as &$r) {
                 $r['poll'] = $pm[$r['id']] ?? null;
+                $r['article'] = $am[$r['id']] ?? null;
                 $r['image'] = $im[$r['id']] ?? null;
                 if (isset($cc[$r['id']])) { $r['comment_count'] = $cc[$r['id']]; }
             }
@@ -3849,16 +4217,18 @@ function get_user_posts($user_id, $limit = 50, $viewer_id = null) {
         FROM posts p 
         JOIN users u ON p.user_id = u.id 
         WHERE p.user_id = ? AND p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-            AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())
-        ORDER BY p.created_at DESC LIMIT ?
+            AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
+        ORDER BY CASE WHEN p.scheduled_at IS NOT NULL AND p.scheduled_at <= UTC_TIMESTAMP() THEN p.scheduled_at ELSE p.created_at END DESC, p.id DESC LIMIT ?
     ", [$user_id, $limit]);
     $rows = $stmt->fetchAll();
     $pids = array_column($rows, 'id');
     $pm = function_exists('batch_get_polls_for_posts') ? batch_get_polls_for_posts($pids) : [];
+    $am = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($pids) : [];
     $cc = function_exists('batch_get_recursive_comment_counts') ? batch_get_recursive_comment_counts($pids) : [];
     $im = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($pids) : [];
     foreach ($rows as &$r) {
         $r['poll'] = $pm[$r['id']] ?? null;
+        $r['article'] = $am[$r['id']] ?? null;
         $r['image'] = $im[$r['id']] ?? null;
         if (isset($cc[$r['id']])) { $r['comment_count'] = $cc[$r['id']]; }
     }
@@ -4339,22 +4709,8 @@ function get_mentions($text) {
     if (preg_match_all('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', $text, $matches)) {
         $names = array_unique($matches[1]);
         foreach ($names as $name) {
-            $name = trim($name);
-            $u = get_user_by_username($name);
-            if (!$u) {
-                // Try slug-based lookup for names like @hatasiz-cool
-                $u = get_user_by_slug($name);
-            }
-            // If the two-word match didn't resolve to a user, fall back to just
-            // the first word — handles "@username some text" where the greedy
-            // optional second-word group captured a following plain word.
-            if (!$u && strpos($name, ' ') !== false) {
-                $first_word = explode(' ', $name)[0];
-                $u = get_user_by_username($first_word);
-                if (!$u) {
-                    $u = get_user_by_slug($first_word);
-                }
-            }
+            $resolved = resolve_mention($name);
+            $u = $resolved['user'] ?? null;
             if ($u && !in_array($u['id'], $seen_ids)) {
                 $seen_ids[] = $u['id'];
                 $users[] = $u;
@@ -4584,7 +4940,7 @@ function get_following_count($user_id) {
 // Get list of followers
 if (!function_exists('get_followers')) {
 function get_followers($user_id, $limit = 100) {
-    $stmt = query("SELECT u.id, u.username, u.bio, u.created_at FROM follows f JOIN users u ON f.follower_id = u.id WHERE f.following_id = ? AND u.deleted_at IS NULL AND u.email_verified = 1 ORDER BY f.created_at DESC LIMIT ?", [$user_id, $limit]);
+    $stmt = query("SELECT u.id, u.username, u.bio, u.created_at, u.profile_image, u.is_online, u.show_online_indicator FROM follows f JOIN users u ON f.follower_id = u.id WHERE f.following_id = ? AND u.deleted_at IS NULL AND u.email_verified = 1 ORDER BY f.created_at DESC LIMIT ?", [$user_id, $limit]);
     return $stmt->fetchAll();
 }
 } // end guard: get_followers
@@ -4593,7 +4949,7 @@ function get_followers($user_id, $limit = 100) {
 // Get list of following users
 if (!function_exists('get_following')) {
 function get_following($user_id, $limit = 100) {
-    $stmt = query("SELECT u.id, u.username, u.bio, u.created_at FROM follows f JOIN users u ON f.following_id = u.id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND u.email_verified = 1 ORDER BY f.created_at DESC LIMIT ?", [$user_id, $limit]);
+    $stmt = query("SELECT u.id, u.username, u.bio, u.created_at, u.profile_image, u.is_online, u.show_online_indicator FROM follows f JOIN users u ON f.following_id = u.id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND u.email_verified = 1 ORDER BY f.created_at DESC LIMIT ?", [$user_id, $limit]);
     return $stmt->fetchAll();
 }
 } // end guard: get_following
@@ -4607,7 +4963,7 @@ function get_friend_suggestions($user_id, $limit = 5) {
 
     // 1) Candidates followed by people the user follows (friends-of-friends)
     $stmt = query(
-        "SELECT u.id, u.username, u.is_online, u.last_activity, COUNT(*) AS mutual_count
+        "SELECT u.id, u.username, u.profile_image, u.is_online, u.last_activity, COUNT(*) AS mutual_count
          FROM follows f1
          JOIN follows f2 ON f1.following_id = f2.follower_id
          JOIN users u ON u.id = f2.following_id
@@ -4625,7 +4981,7 @@ function get_friend_suggestions($user_id, $limit = 5) {
     foreach ($rows as $r) {
         $mutual = intval($r['mutual_count']);
         $reason = $mutual > 0 ? ($mutual . ' ortak takipçi') : 'Önerilen';
-        $res[] = ['id' => $r['id'], 'username' => $r['username'], 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => $reason];
+        $res[] = ['id' => $r['id'], 'username' => $r['username'], 'profile_image' => $r['profile_image'] ?? null, 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => $reason];
         $selected_ids[] = $r['id'];
     }
 
@@ -4644,10 +5000,10 @@ function get_friend_suggestions($user_id, $limit = 5) {
         $params = $exclude;
         $params[] = $remaining;
 
-        $sql = "SELECT id, username, is_online, last_activity FROM users WHERE deleted_at IS NULL AND email_verified = 1 AND id NOT IN ($placeholders) ORDER BY last_activity DESC LIMIT ?";
+        $sql = "SELECT id, username, profile_image, is_online, last_activity FROM users WHERE deleted_at IS NULL AND email_verified = 1 AND id NOT IN ($placeholders) ORDER BY last_activity DESC LIMIT ?";
         $stmt3 = query($sql, $params);
         foreach ($stmt3->fetchAll() as $r) {
-            $res[] = ['id' => $r['id'], 'username' => $r['username'], 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => 'Kullanıcı'];
+            $res[] = ['id' => $r['id'], 'username' => $r['username'], 'profile_image' => $r['profile_image'] ?? null, 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => 'Kullanıcı'];
             if (count($res) >= $limit) break;
         }
     }
@@ -4657,12 +5013,17 @@ function get_friend_suggestions($user_id, $limit = 5) {
 } // end guard: get_friend_suggestions
 
 
-// Create notification (deduplicate mentions so each user gets at most one per post)
+// Create notification, deduplicating mentions and explicitly targeted thread replies.
 if (!function_exists('create_notification')) {
-function create_notification($user_id, $type, $from_user_id, $post_id = null) {
+function create_notification($user_id, $type, $from_user_id, $post_id = null, $target_url = null, $throw_on_error = false) {
     try {
-        // Deduplicate mention notifications (one per user per post per from_user)
-        if ($type === 'mention' && $post_id !== null) {
+        // Thread replies use the new reply ID, not its parent, as their deduplication key.
+        if ($type === 'mention' && $post_id === null && $target_url !== null) {
+            $stmt = query("SELECT id FROM notifications WHERE user_id = ? AND type = ? AND target_url = ? AND from_user_id = ?", [$user_id, $type, $target_url, $from_user_id]);
+            if ($stmt->fetch()) {
+                return false;
+            }
+        } elseif (($type === 'mention' || ($type === 'reply' && $target_url !== null)) && $post_id !== null) {
             $stmt = query("SELECT id FROM notifications WHERE user_id = ? AND type = ? AND post_id = ? AND from_user_id = ?", [$user_id, $type, $post_id, $from_user_id]);
             if ($stmt->fetch()) {
                 // Already notified
@@ -4670,7 +5031,7 @@ function create_notification($user_id, $type, $from_user_id, $post_id = null) {
             }
         }
 
-        query("INSERT INTO notifications (user_id, type, from_user_id, post_id) VALUES (?, ?, ?, ?)", [$user_id, $type, $from_user_id, $post_id]);
+        query("INSERT INTO notifications (user_id, type, from_user_id, post_id, target_url) VALUES (?, ?, ?, ?, ?)", [$user_id, $type, $from_user_id, $post_id, $target_url]);
 
         // Optionally send email if enabled and user opted in for this type
         try {
@@ -4697,10 +5058,13 @@ function create_notification($user_id, $type, $from_user_id, $post_id = null) {
 
                         switch ($type) {
                             case 'mention':
-                                $notification_text = "Sizi bir gonderide bahsettiler. Gonderiye bakmak icin: " . full_url(get_post_url($post_id));
+                                $notification_text = "Sizi bir gonderide bahsettiler. Gonderiye bakmak icin: "
+                                    . full_url($target_url !== null ? $target_url : get_post_url($post_id));
                                 break;
                             case 'reply':
-                                $notification_text = "Gonderinize yeni bir yanit var: " . full_url(get_post_url($post_id));
+                                $notification_text = $target_url !== null
+                                    ? "Katildiginiz konuya yeni bir yanit var: " . full_url($target_url)
+                                    : "Gonderinize yeni bir yanit var: " . full_url(get_post_url($post_id));
                                 break;
                             case 'report':
                                 $notification_text = "Gonderiniz rapor edildi. Bir yonetici islem yapmis olabilir.";
@@ -4746,6 +5110,9 @@ function create_notification($user_id, $type, $from_user_id, $post_id = null) {
         // If notifications enum doesn't include this type yet, skip notification to avoid fatal errors.
         // Log exception to error log to aid debugging (e.g., missing enum value)
         error_log("create_notification error: " . $e->getMessage());
+        if ($throw_on_error) {
+            throw $e;
+        }
         return false;
     }
 }
@@ -5820,7 +6187,7 @@ function get_relevant_posts($user_id = null, $limit = 40, $after = null) {
                 FROM posts p
                 JOIN users u ON p.user_id = u.id
                 WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-                  AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())
+                  AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
                   AND (u.is_approved = 1
                        OR (u.role = 'rookie' AND (
                             SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id
@@ -5904,7 +6271,7 @@ function get_relevant_posts($user_id = null, $limit = 40, $after = null) {
             FROM posts p
             JOIN users u ON p.user_id = u.id
             WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
-                AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW() OR p.user_id = ?)
+                AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP() OR p.user_id = ?)
                 AND (u.is_approved = 1 OR u.id = ?
                      OR (u.role = 'rookie' AND (
                             SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id
@@ -5972,11 +6339,13 @@ function get_relevant_posts_paginated($user_id = null, $limit = 40, $after = nul
     $post_ids = array_column($posts, 'id');
     $polls_map  = function_exists('batch_get_polls_for_posts')  ? batch_get_polls_for_posts($post_ids)  : [];
     $tests_map  = function_exists('batch_get_tests_for_posts')  ? batch_get_tests_for_posts($post_ids)  : [];
+    $articles_map = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($post_ids) : [];
     $cc_map     = function_exists('batch_get_recursive_comment_counts') ? batch_get_recursive_comment_counts($post_ids) : [];
     $images_map = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($post_ids) : [];
     foreach ($posts as &$ppp) {
         $ppp['poll']  = $polls_map[$ppp['id']]  ?? null;
         $ppp['test']  = $tests_map[$ppp['id']]  ?? null;
+        $ppp['article'] = $articles_map[$ppp['id']] ?? null;
         $ppp['image'] = $images_map[$ppp['id']] ?? null;
         if (isset($cc_map[$ppp['id']])) { $ppp['comment_count'] = $cc_map[$ppp['id']]; }
     }
@@ -6200,25 +6569,58 @@ function update_test_db($user_id, $test_id, $title, $questions, $thresholds) {
         } else {
             $pdo->prepare("UPDATE tests SET title = ? WHERE id = ?")->execute([$title, $test_id]);
         }
-        // Remove existing questions (cascade removes options due to FK)
-        $pdo->prepare("DELETE FROM test_questions WHERE test_id = ?")->execute([$test_id]);
-        // Remove thresholds
-        $pdo->prepare("DELETE FROM test_thresholds WHERE test_id = ?")->execute([$test_id]);
+        // Update questions/options in place (matched by position) so existing
+        // test_answers keep pointing at valid ids; stats would otherwise break.
+        $existingQ = [];
+        $stmtEQ = $pdo->prepare("SELECT id FROM test_questions WHERE test_id = ? ORDER BY position ASC, id ASC");
+        $stmtEQ->execute([$test_id]);
+        while ($row = $stmtEQ->fetch(PDO::FETCH_ASSOC)) $existingQ[] = (int)$row['id'];
 
-        // Re-insert questions and options
+        $stmtUQ = $pdo->prepare("UPDATE test_questions SET position = ?, question_text = ? WHERE id = ?");
+        $stmtIQ = $pdo->prepare("INSERT INTO test_questions (test_id, position, question_text) VALUES (?, ?, ?)");
+        $stmtEO = $pdo->prepare("SELECT id FROM question_options WHERE question_id = ? ORDER BY position ASC, id ASC");
+        $stmtUO = $pdo->prepare("UPDATE question_options SET position = ?, points = ?, label = ? WHERE id = ?");
+        $stmtIO = $pdo->prepare("INSERT INTO question_options (question_id, position, points, label) VALUES (?, ?, ?, ?)");
+
         $qpos = 0;
         foreach ($questions as $q) {
             $qpos++;
-            $stmtQ = $pdo->prepare("INSERT INTO test_questions (test_id, position, question_text) VALUES (?, ?, ?)");
-            $stmtQ->execute([$test_id, $qpos, $q['question_text']]);
-            $question_id = (int)$pdo->lastInsertId();
+            if (!empty($existingQ)) {
+                $question_id = array_shift($existingQ);
+                $stmtUQ->execute([$qpos, $q['question_text'], $question_id]);
+            } else {
+                $stmtIQ->execute([$test_id, $qpos, $q['question_text']]);
+                $question_id = (int)$pdo->lastInsertId();
+            }
+
+            $existingO = [];
+            $stmtEO->execute([$question_id]);
+            while ($row = $stmtEO->fetch(PDO::FETCH_ASSOC)) $existingO[] = (int)$row['id'];
+
             $opos = 0;
             foreach ($q['options'] as $opt) {
                 $opos++;
-                $stmtO = $pdo->prepare("INSERT INTO question_options (question_id, position, points, label) VALUES (?, ?, ?, ?)");
-                $stmtO->execute([$question_id, $opos, (int)$opt['points'], $opt['label']]);
+                if (!empty($existingO)) {
+                    $option_id = array_shift($existingO);
+                    $stmtUO->execute([$opos, (int)$opt['points'], $opt['label'], $option_id]);
+                } else {
+                    $stmtIO->execute([$question_id, $opos, (int)$opt['points'], $opt['label']]);
+                }
+            }
+            // Remove leftover options no longer present
+            if (!empty($existingO)) {
+                $in = implode(',', array_fill(0, count($existingO), '?'));
+                $pdo->prepare("DELETE FROM question_options WHERE id IN ($in)")->execute($existingO);
             }
         }
+        // Remove leftover questions no longer present (cascade removes their options)
+        if (!empty($existingQ)) {
+            $in = implode(',', array_fill(0, count($existingQ), '?'));
+            $pdo->prepare("DELETE FROM test_questions WHERE id IN ($in)")->execute($existingQ);
+        }
+
+        // Thresholds carry no answer references; simple replace is safe
+        $pdo->prepare("DELETE FROM test_thresholds WHERE test_id = ?")->execute([$test_id]);
 
         // Re-insert thresholds
         $tpos = 0;
@@ -6379,8 +6781,8 @@ function record_test_attempt($user_id, $test_id, $answers_by_question_id, $notif
         }
         if ($result_out === null) $result_out = $last_out ?? '';
 
-        // Notifications: to taker
-        try {
+        // Notifications: to taker (guests have no account to notify)
+        if ($user_id) try {
             $notif_text = "Test sonucu: '" . htmlspecialchars((string)$result_out, ENT_QUOTES, 'UTF-8') . "' — Toplam puan: " . intval($sum);
             query("INSERT INTO notifications (user_id, type, text, from_user_id, created_at) VALUES (?, 'system', ?, ?, NOW())", [$user_id, $notif_text, null]);
         } catch (Exception $e) {

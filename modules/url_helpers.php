@@ -1,6 +1,15 @@
 <?php
 // url_helpers module
 
+function profile_settings_tab_slugs(): array {
+    return ['profile' => 'profil', 'notifications' => 'bildirimler', 'premium' => 'premium', 'account' => 'hesap'];
+}
+
+function profile_settings_tab_url(string $tab): string {
+    $slugs = profile_settings_tab_slugs();
+    return BASE_PATH . '/profil/duzenle/tab/' . $slugs[$tab];
+}
+
 if (!function_exists('follow_action_url')) {
     function follow_action_url() {
         return BASE_PATH . '/api/follow.php';
@@ -218,6 +227,17 @@ if (!function_exists('event_view_url')) {
     }
 }
 
+if (!function_exists('event_attendees_url')) {
+    function event_attendees_url($id, $title = '') {
+        if (use_clean_urls()) {
+            $slug = $title !== '' ? generate_slug($title) : 'etkinlik';
+            if ($slug === '') $slug = 'etkinlik';
+            return BASE_PATH . '/katilimcilar/' . $slug . '/' . intval($id);
+        }
+        return BASE_PATH . '/event_attendees.php?id=' . intval($id);
+    }
+}
+
 if (!function_exists('search_url')) {
     function search_url() {
         if (use_clean_urls()) {
@@ -307,7 +327,7 @@ if (!function_exists('reply_url')) {
             $url .= '&parent_id=' . $parent_id;
         }
         if (!empty($sid_param)) {
-            $url .= $sid_param;
+            $url .= '&sid=' . rawurlencode($_REQUEST['sid']);
         }
         return $url;
     }
@@ -397,5 +417,14 @@ if (!function_exists('full_url')) {
         $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
         if ($path === '' || $path[0] !== '/') $path = '/' . ltrim($path, '/');
         return $scheme . '://' . $host . $path;
+    }
+}
+
+if (!function_exists('social_image_url')) {
+    function social_image_url(int $image_id): string {
+        if ($image_id < 1) {
+            throw new InvalidArgumentException('Invalid social image ID');
+        }
+        return full_url(BASE_PATH . '/social-images/social-v2/' . $image_id . '.jpg');
     }
 }

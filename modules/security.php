@@ -1,31 +1,33 @@
 <?php
-// security module — per-request CSRF token pool
-// Each call to generate_csrf_token() creates a fresh token and adds it to a
-// rotating pool (max 10).  verify_csrf_token() checks against any token in the
-// pool and removes the matched one (single-use).  This limits the blast radius
-// if a token leaks — only that one form is compromised, not the entire session.
+// security module — stable per-session CSRF token
+// One token is issued per session and reused across forms on the same page.
+// A single-use rotating pool was previously used here; it broke multi-form
+// pages (timeline composer + follow buttons) once the pool overflowed or a
+// token was consumed. Tokens still rotate on login via session_regenerate_id.
 
 if (!function_exists('generate_csrf_token')) {
     function generate_csrf_token() {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             @session_start();
         }
-        $token = bin2hex(random_bytes(32));
-
-        // Maintain a rotating pool of recent tokens (FIFO, max 10)
+        if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+            try {
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            } catch (Exception $e) {
+                $_SESSION['csrf_token'] = bin2hex(openssl_random_pseudo_bytes(32));
+            }
+        }
+        // Keep a small compatibility list for tokens already rendered before this fix.
         if (!isset($_SESSION['csrf_tokens']) || !is_array($_SESSION['csrf_tokens'])) {
             $_SESSION['csrf_tokens'] = [];
         }
-        $_SESSION['csrf_tokens'][] = $token;
-        // Keep only the 10 most recent tokens
-        if (count($_SESSION['csrf_tokens']) > 10) {
-            $_SESSION['csrf_tokens'] = array_slice($_SESSION['csrf_tokens'], -10);
+        if (!in_array($_SESSION['csrf_token'], $_SESSION['csrf_tokens'], true)) {
+            $_SESSION['csrf_tokens'][] = $_SESSION['csrf_token'];
+            if (count($_SESSION['csrf_tokens']) > 5) {
+                $_SESSION['csrf_tokens'] = array_slice($_SESSION['csrf_tokens'], -5);
+            }
         }
-
-        // Backward compat: also store as single token for any code that reads it directly
-        $_SESSION['csrf_token'] = $token;
-
-        return $token;
+        return $_SESSION['csrf_token'];
     }
 }
 
@@ -34,24 +36,44 @@ if (!function_exists('verify_csrf_token')) {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             @session_start();
         }
-        if (empty($token)) return false;
+        if (empty($token) || !is_string($token)) {
+            return false;
+        }
 
-        // Check against the token pool first
+        // Primary: stable session token (not single-use)
+        if (!empty($_SESSION['csrf_token']) && is_string($_SESSION['csrf_token'])
+            && hash_equals($_SESSION['csrf_token'], $token)) {
+            return true;
+        }
+
+        // Accept any still-valid tokens from the compatibility pool (do not burn them)
         if (!empty($_SESSION['csrf_tokens']) && is_array($_SESSION['csrf_tokens'])) {
-            foreach ($_SESSION['csrf_tokens'] as $i => $stored) {
-                if (hash_equals($stored, (string)$token)) {
-                    // Remove used token (single-use)
-                    unset($_SESSION['csrf_tokens'][$i]);
-                    $_SESSION['csrf_tokens'] = array_values($_SESSION['csrf_tokens']);
+            foreach ($_SESSION['csrf_tokens'] as $stored) {
+                if (is_string($stored) && hash_equals($stored, $token)) {
                     return true;
                 }
             }
         }
 
-        // Fallback: check legacy single-token field (covers tokens generated
-        // before the pool upgrade, or by code that sets csrf_token directly)
-        if (!empty($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], (string)$token)) {
-            return true;
+        // Cookie-less / URL-session clients: validate signed sid instead
+        if (!empty($GLOBALS['url_session_user_id'])) {
+            $sid = $_REQUEST['sid'] ?? '';
+            $sid = preg_replace('/[^A-Za-z0-9._-]/', '', (string)$sid);
+            if ($sid === '') {
+                return false;
+            }
+            try {
+                $uid = null;
+                if (function_exists('validate_compact_stateless_token')) {
+                    $uid = validate_compact_stateless_token($sid);
+                }
+                if (!$uid && function_exists('validate_stateless_url_token')) {
+                    $uid = validate_stateless_url_token($sid);
+                }
+                return $uid && (int)$uid === (int)$GLOBALS['url_session_user_id'];
+            } catch (Exception $e) {
+                return false;
+            }
         }
 
         return false;

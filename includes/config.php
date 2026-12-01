@@ -1,8 +1,11 @@
 <?php /* EN + TR comments used. */
 // Load environment file if present.
 // Prefer an explicit external file path via ENV_FILE.
-// In production, use .env.production by default so live secrets are not kept in the shared repo root.
+// Also detect the private deployment file for CLI jobs without the FPM environment.
 $dotenvPath = getenv('ENV_FILE');
+if (!$dotenvPath && is_readable('/home/mevzuatraporu/.env.production')) {
+    $dotenvPath = '/home/mevzuatraporu/.env.production';
+}
 if (!$dotenvPath) {
     if (getenv('APP_ENV') === 'production') {
         $prodEnvPath = __DIR__ . '/../.env.production';
@@ -51,7 +54,7 @@ if (ENVIRONMENT === 'production') {
     ini_set('display_errors', 0);
     ini_set('log_errors', 1);
     ini_set('error_log', __DIR__ . '/../logs/php_errors.log');
-    error_reporting(E_ALL);
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_NOTICE & ~E_USER_NOTICE);
 } else {
     ini_set('display_errors', 1);
     error_reporting(E_ALL);

@@ -115,7 +115,11 @@ function seed_default_badges() {
         ['name' => 'Söz Ustası',      'slug' => 'soz-ustasi',      'description' => '200 veya daha fazla beğeni aldı.','min_likes' => 200],
         ['name' => 'Parmak İzi',      'slug' => 'parmak-izi',      'description' => '1000 veya daha fazla beğeni aldı.','min_likes' => 1000],
     ];
+    $slugs = array_column($defaults, 'slug');
+    $ph = implode(',', array_fill(0, count($slugs), '?'));
+    $existing = array_fill_keys(query("SELECT slug FROM badges WHERE slug IN ($ph)", $slugs)->fetchAll(PDO::FETCH_COLUMN), true);
     foreach ($defaults as $d) {
+        if (isset($existing[$d['slug']])) continue;
         query(
             "INSERT IGNORE INTO badges (name, slug, description, min_likes) VALUES (?, ?, ?, ?)",
             [$d['name'], $d['slug'], $d['description'], $d['min_likes']]

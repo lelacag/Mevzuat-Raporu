@@ -5,19 +5,65 @@ require_once __DIR__ . '/includes/header.php';
 $user_id = get_current_user_id();
 $errors = [];
 
+// Apache MultiViews can map /post/{id}/... directly to post.php with PATH_INFO
+// and skip dispatch.php, so $_GET lacks id/compare. Recover from URI/PATH_INFO.
+if (empty($_GET['id']) || !isset($_GET['compare'])) {
+    $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    $pathInfo = (string)($_SERVER['PATH_INFO'] ?? '');
+    $pathCandidates = array_filter([$reqPath, $pathInfo, ($_SERVER['PHP_SELF'] ?? '')]);
+
+    foreach ($pathCandidates as $candidate) {
+        if (empty($_GET['id']) && preg_match('#(?:^|/post\.php)/([0-9]+)(?:/|$)#', $candidate, $im)) {
+            $_GET['id'] = $im[1];
+        }
+        if (empty($_GET['id']) && preg_match('#/post/([0-9]+)(?:/|$)#', $candidate, $im)) {
+            $_GET['id'] = $im[1];
+        }
+        if (!isset($_GET['compare']) && preg_match('#/karsilastirma(?:/(history|gecmis|latest|son-duzenleme|[0-9]+))?/?$#', $candidate, $cm)) {
+            $seg = $cm[1] ?? 'latest';
+            if ($seg === '' || $seg === null) {
+                $seg = 'latest';
+            }
+            $_GET['compare'] = $seg;
+        }
+        if (!empty($_GET['id']) && isset($_GET['compare'])) {
+            break;
+        }
+    }
+}
+
 // Handle new post creation
 if ($user_id && isset($_GET['action']) && $_GET['action'] === 'new') {
+    $draft_content = '';
+    $share_test_id = filter_input(INPUT_GET, 'share_test_result', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $share_test_id) {
+        $shared_test = get_test_by_id($share_test_id);
+        $shared_result = $shared_test ? get_user_test_result($shared_test, $user_id) : null;
+        if ($shared_result !== null) {
+            $test_slug = $shared_test['slug'] ?? (generate_slug($shared_test['title']) . '-' . $share_test_id);
+            $test_url = full_url(BASE_PATH . '/tahlil/' . rawurlencode($test_slug) . '/' . $share_test_id);
+            $draft_content = 'Tahlil sonucum: ' . $shared_test['title'] . "\n" . ($shared_result['out'] ?? '');
+            if (isset($shared_result['sum'])) {
+                $draft_content .= "\nToplam puan: " . (int)$shared_result['sum'];
+            }
+            $draft_content .= "\n\n" . $test_url;
+        } else {
+            $errors[] = 'Paylaşılacak tahlil sonucu bulunamadı.';
+        }
+    }
     // Redirect to index to create post or show dedicated form
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_post') {
         require_csrf();
         $content = $_POST['content'] ?? '';
+        $draft_content = $content;
         
         if (empty($content)) {
             $errors[] = 'Gönderi içeriği boş olamaz.';
         } else {
             $scheduled_at = trim($_POST['scheduled_at'] ?? '');
             if ($scheduled_at === '') { $scheduled_at = null; }
-            $res = create_post($user_id, $content, null, $scheduled_at);
+            $mention_confirmation = prepare_post_mention_confirmation($content);
+            $res = create_post($user_id, $content, null, $scheduled_at, $mention_confirmation);
             if (isset($res['error'])) {
                 if ($res['error'] === 'suspended') {
                     $errors[] = 'Hesabınız geçici olarak yasaklıdır (süresince: ' . htmlspecialchars($res['until']) . ').';
@@ -71,7 +117,7 @@ if ($user_id && isset($_GET['action']) && $_GET['action'] === 'new') {
             <form method="POST" class="card-box padded">
                 <input type="hidden" name="action" value="create_post">
                 <input type="hidden" name="csrf_token" value="<?= generate_csrf_token() ?>">
-                <textarea name="content" placeholder="Ne düşünüyorsun?" required class="post-textarea" autofocus></textarea>
+                <textarea name="content" placeholder="Ne düşünüyorsun?" required class="post-textarea" autofocus><?= htmlspecialchars($draft_content, ENT_QUOTES, 'UTF-8') ?></textarea>
                 <?php if (is_user_premium($user_id) || is_admin()): ?>
                     <div style="margin:8px 0; display:flex; gap:8px; align-items:center;">
                         <label for="scheduled_at" style="margin:0;font-size:0.9em;">⏰ Zamanla:</label>
@@ -121,6 +167,7 @@ if (!isset($_GET['compare'])) {
 
 // Handle new reply
 if ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_reply') {
+    require_csrf();
     $content = $_POST['content'] ?? '';
     $parent_id = isset($_POST['parent_id']) ? (int)$_POST['parent_id'] : (int)$post_id;
     if ($parent_id <= 0) {
@@ -136,7 +183,8 @@ if ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])
         }
 
         try {
-            $res = create_post($user_id, $content, $parent_id);
+            $mention_confirmation = prepare_post_mention_confirmation($content);
+            $res = create_post($user_id, $content, $parent_id, null, $mention_confirmation);
         } catch (Exception $e) {
             error_log("ERROR create_reply exception: " . $e->getMessage());
             $errors[] = 'Yanit olusturulamadi.';

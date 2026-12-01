@@ -9,13 +9,13 @@ if (!$user_id) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ' . BASE_PATH . '/profile_edit.php');
+    header('Location: ' . profile_settings_tab_url('account'));
     exit;
 }
 
 // Verify CSRF token
 if (!isset($_POST['csrf_token']) || !verify_csrf_token($_POST['csrf_token'])) {
-    header('Location: ' . BASE_PATH . '/profile_edit.php');
+    header('Location: ' . profile_settings_tab_url('account'));
     exit;
 }
 

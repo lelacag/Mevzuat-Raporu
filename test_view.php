@@ -59,7 +59,7 @@ if ($show_stats) {
                             <div class="muted small">Bu sayfada yalnızca bu tahlile ait özet ve dağılım gösterilir.</div>
                         </div>
                         <div class="tahlil-stats-header-right">
-                            <a href="<?= htmlspecialchars($seo_url, ENT_QUOTES, 'UTF-8') ?>" class="btn-small">Tahlile Dön</a>
+                            <a href="<?= htmlspecialchars($seo_url, ENT_QUOTES, 'UTF-8') ?>" class="btn-small poll-test-management-btn">↩️ Tahlile Dön</a>
                         </div>
                     </div>
 

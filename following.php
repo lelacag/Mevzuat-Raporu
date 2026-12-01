@@ -106,6 +106,7 @@ try {
                 <ul class="users-list">
                     <?php foreach ($following as $user): ?>
                         <li class="user-item">
+                            <?= render_user_avatar($user, 40, 'user-avatar') ?>
                             <div class="user-info">
                                 <a href="<?= profile_url($user['username']) ?>" class="user-username">
                                     @<?= htmlspecialchars($user['username']) ?>
@@ -129,7 +130,7 @@ try {
                                         </button>
                                     </form>
                                 <?php elseif (!$current_user_id): ?>
-                                    <a href="<?= BASE_PATH ?>/giris" class="follow-btn-compact" style="text-decoration:none;">kuyruk</a>
+                                    <a href="<?= BASE_PATH ?>/giris" class="follow-btn-compact">kuyruk</a>
                                 <?php endif; ?>
                             </div>
                         </li>

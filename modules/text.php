@@ -3,6 +3,8 @@
  * Module: text.php — Rich text rendering, linkification, badge styling
  */
 
+require_once __DIR__ . '/mentions.php';
+
 if (!function_exists('is_internal_outbound_destination')) {
 function is_internal_outbound_destination($u) {
     if (!is_string($u) || $u === '') return false;
@@ -40,9 +42,14 @@ if (!function_exists('render_rich_text')) {
 /**
  * Render simple rich text markers (BBCode-like) into safe HTML.
  */
-function render_rich_text($text) {
+function render_rich_text($text, $mentions = null) {
     if ($text === null) return '';
-    $t = htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8');
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
+    $decoded = html_entity_decode((string)$text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $t = htmlspecialchars($decoded, ENT_NOQUOTES, 'UTF-8');
+
+    // Normalize legacy encoded figure wrappers from older saved article content.
+    $t = preg_replace('/&lt;figure\b[^&]*&gt;(.+?)&lt;\/figure&gt;/is', '$1', $t);
 
     // Ekstra/Spoiler
     $t = preg_replace_callback('/\[(?:spoiler|ekstra)(?:=([^\]]+))?\](.*?)\[\/(?:spoiler|ekstra)\]/is', function($m){
@@ -68,12 +75,7 @@ function render_rich_text($text) {
     }, $t);
 
     // @mentions
-    $t = preg_replace_callback('/@([A-Za-z0-9_-]+)/u', function($m){
-        $username = $m[1];
-        $url = profile_url($username);
-        $display = htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
-        return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
-    }, $t);
+    $t = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', 'render_mention_match', $t);
 
     // Code / KOD
     $t = preg_replace_callback('/\[(?:code|kod)(?:=([A-Za-z0-9_+-]+))?\](.*?)\[\/(?:code|kod)\]/is', function($m){
@@ -108,11 +110,32 @@ function render_rich_text($text) {
             return htmlspecialchars($m[0], ENT_QUOTES);
         }
         $urlEscaped = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
-        return '<img class="announcement-image" src="' . $urlEscaped . '" alt="" loading="lazy">';
+        return '<figure class="embedded-image-wrap"><img class="announcement-image" src="' . $urlEscaped . '" alt="" loading="lazy"></figure>';
     }, $t);
 
-    // Auto-link plain URLs (skip URLs already inside HTML attributes/tags)
-    $t = preg_replace_callback('@(?<!["\">\"])https?://[^\s<"]+@i', function($m){
+    // Legacy raw <img> tags stored by older article bodies need to be normalized into the same block layout.
+    $t = preg_replace_callback('/(?:&lt;img\b[^&]*?&gt;|<img\b[^>]*>)/is', function($m){
+        $decoded = html_entity_decode($m[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (!preg_match('/\bsrc\s*=\s*(?:(["\'])(.*?)\1|([^\s>]+))/is', $decoded, $srcMatch)) {
+            return $m[0];
+        }
+        $url = trim($srcMatch[2] ?? $srcMatch[3] ?? '');
+        if ($url === '') {
+            return $m[0];
+        }
+        $url = html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (!preg_match('#^(?:https?://|//|/)[^\s<>]+$#i', $url)) {
+            return $m[0];
+        }
+        $urlEscaped = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        return '<figure class="embedded-image-wrap"><img class="announcement-image" src="' . $urlEscaped . '" alt="" loading="lazy"></figure>';
+    }, $t);
+
+    $t = preg_replace('/(?:&lt;br\s*\/?>|&lt;br&gt;|<br\s*\/?>)/is', '<br />', $t);
+
+    // Consume generated tags and link/code blocks before matching text URLs.
+    $t = preg_replace_callback('~<(a|pre|code)\b[^>]*>.*?</\1>|<[^>]*>|https?://[^\s<"]+~is', function($m){
+        if ($m[0][0] === '<') return $m[0];
         $u = $m[0];
         $out = outbound_link_url($u);
         $display = htmlspecialchars($u, ENT_QUOTES);
@@ -124,45 +147,29 @@ function render_rich_text($text) {
     $t = nl2br($t);
     $t = str_replace('__NEWLINE__', "\n", $t);
 
-    return $t;
+    return restore_mention_resolution($t, $mention_tokens);
 }
 } // end guard: render_rich_text
 
 if (!function_exists('linkify_mentions')) {
-function linkify_mentions($text) {
+function linkify_mentions($text, $mentions = null) {
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
     $escaped = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-    $result = preg_replace_callback('/@([A-Za-z0-9_-]+)/u', function($m) {
-        $username = $m[1];
-        $url = profile_url($username);
-        $display = htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
-        return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
-    }, $escaped);
-    return $result;
+    $result = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', 'render_mention_match', $escaped);
+    return restore_mention_resolution($result, $mention_tokens);
 }
 } // end guard: linkify_mentions
 
 if (!function_exists('linkify_text')) {
-function linkify_text($text) {
+function linkify_text($text, $mentions = null) {
+    list($text, $mention_tokens) = protect_mention_resolution((string)$text, $mentions);
     // Normalize any pre-encoded entities so apostrophes don't become &#039; then #039 hashtags
     $text = html_entity_decode((string)$text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $escaped = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 
     // Mentions
     $escaped = preg_replace_callback('/@([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)?)/u', function($m) {
-        $username = trim($m[1]);
-        $u = get_user_by_username($username) ?: get_user_by_slug($username);
-        if (!$u && strpos($username, ' ') !== false) {
-            list($first, $rest) = explode(' ', $username, 2);
-            $u = get_user_by_username($first) ?: get_user_by_slug($first);
-            if ($u) {
-                return '<a href="' . htmlspecialchars(profile_url($first), ENT_QUOTES, 'UTF-8') . '">@' . htmlspecialchars($first, ENT_QUOTES, 'UTF-8') . '</a> ' . htmlspecialchars($rest, ENT_QUOTES, 'UTF-8');
-            }
-        }
-        if ($u) {
-            $url = profile_url($u['username']);
-            return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">@' . htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8') . '</a>';
-        }
-        return htmlspecialchars('@' . $username, ENT_QUOTES, 'UTF-8');
+        return render_mention_match($m, true);
     }, $escaped);
 
     // Hashtags — never match the # inside HTML entities (e.g. &#039; apostrophe)
@@ -174,7 +181,7 @@ function linkify_text($text) {
         return '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $display . '</a>';
     }, $escaped);
 
-    return $escaped;
+    return restore_mention_resolution($escaped, $mention_tokens);
 }
 } // end guard: linkify_text
 

@@ -29,7 +29,7 @@ if (!$post) {
 $user_info = get_user($user_id);
 // Allow premium users even if they still have role 'rookie'
 // Exception: owners may always edit their own future-scheduled posts
-$is_future_scheduled = !empty($post['scheduled_at']) && strtotime($post['scheduled_at']) > time();
+$is_future_scheduled = !empty($post['scheduled_at']) && ((function_exists('schedule_post_utc_timestamp') ? schedule_post_utc_timestamp($post['scheduled_at']) : strtotime($post['scheduled_at'])) > time());
 if ($user_info && isset($user_info['role']) && $user_info['role'] === 'rookie' && !is_user_premium($user_id) && !$is_future_scheduled) {
     // Show green notification (Premium CTA) and redirect back to the post
     error_log("edit page blocked: rookie user={$user_id} post={$post_id} is_premium=" . (is_user_premium($user_id) ? '1' : '0'));
@@ -42,6 +42,22 @@ if (!can_edit_post($user_id, $post_id)) {
     $_SESSION['flash_error'] = 'Bu gönderiyi düzenleme yetkiniz yok';
     header("Location: " . BASE_PATH . "/post.php?id=" . $post_id);
     exit;
+}
+
+$edit_content = (string)$post['content'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['insert_type'])) {
+    require_csrf();
+    if ((int)($_POST['post_id'] ?? 0) === (int)$post_id) {
+        $edit_content = append_rich_text_marker(
+            (string)($_POST['content'] ?? $edit_content),
+            (string)$_POST['insert_type'],
+            $_POST
+        );
+    }
+}
+$rich_text_toolbar_action = edit_post_url($post_id);
+if ($return_id) {
+    $rich_text_toolbar_action .= '?return_id=' . $return_id;
 }
 ?>
 
@@ -101,7 +117,7 @@ if (!can_edit_post($user_id, $post_id)) {
                         <span class="ml-10">@<?= htmlspecialchars($post['username']) ?></span>
                     </div>
                     <?php if (!empty($post['scheduled_at'])): ?>
-                    <?php $now = time(); $scheduled_ts = strtotime($post['scheduled_at']); ?>
+                    <?php $now = time(); $scheduled_ts = function_exists('schedule_post_utc_timestamp') ? schedule_post_utc_timestamp($post['scheduled_at']) : strtotime($post['scheduled_at']); ?>
                     <?php if ($scheduled_ts > $now): ?>
                         <div style="margin-top:8px; font-size:12px;">
                             <strong>Planlanmış Yayın Tarihi:</strong> <?= htmlspecialchars(format_time($post['scheduled_at'])) ?>
@@ -110,11 +126,12 @@ if (!can_edit_post($user_id, $post_id)) {
 
                     <div class="post-schedule-edit" style="margin-bottom: 12px; padding: 12px; border:1px solid #eee; border-radius:4px; background: #fff;">
                         <label for="scheduled_at" style="font-size:13px; font-weight:600;">Planlama Tarihi (düzenle)</label>
-                        <input id="scheduled_at" type="datetime-local" name="scheduled_at" class="input-full" value="<?= htmlspecialchars(date('Y-m-d\TH:i', $scheduled_ts)) ?>" />
+                        <input id="scheduled_at" type="datetime-local" name="scheduled_at" class="input-full" value="<?= htmlspecialchars($_POST['scheduled_at'] ?? (function_exists('schedule_post_local_datetime_value') ? schedule_post_local_datetime_value($post['scheduled_at']) : date('Y-m-d\TH:i', $scheduled_ts))) ?>" />
                         <small style="color:#666;">Boş bırakılırsa mevcut planlama korunur.</small>
                     </div>
 
-                    <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"><?= htmlspecialchars($post['content']) ?></textarea>
+                    <?php include __DIR__ . '/templates/rich-text-toolbar.php'; ?>
+                    <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"><?= htmlspecialchars($edit_content) ?></textarea>
                     <?php goto edit_form_render; ?>
                     <?php elseif ($scheduled_ts <= $now): ?>
                         <div style="margin-top:8px; font-size:12px; padding:10px; border:1px solid #eee; border-radius:4px; background:#f9f9f9;">
@@ -124,12 +141,13 @@ if (!can_edit_post($user_id, $post_id)) {
                     <?php endif; ?>
                 <?php endif; ?>
 
-                <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"><?= htmlspecialchars($post['content']) ?></textarea>
+                <?php include __DIR__ . '/templates/rich-text-toolbar.php'; ?>
+                <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"><?= htmlspecialchars($edit_content) ?></textarea>
                 <?php edit_form_render: ?>
                 
                 <div class="post-form-actions">
                     <span class="char-count">
-                        <?= mb_strlen($post['content']) ?> / 
+                        <?= mb_strlen($edit_content) ?> / 
                         <?php 
                         $limit = get_user_post_limit($user_id);
                         if ($limit == 0): ?>

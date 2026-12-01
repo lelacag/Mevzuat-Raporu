@@ -21,6 +21,11 @@ return [
     
     // Post creation
     'post_placeholder' => 'bugün ne düşünüyorsun?',
+    'mention_confirm_title' => 'Bahsetmeleri doğrula',
+    'mention_confirm_help' => 'Belirsiz her bahsetmenin hangi kullanıcıya ait olduğunu seçin.',
+    'mention_confirm_none' => 'Kimseden bahsetme',
+    'mention_confirm_reselect_file' => 'Devam etmeden önce dosyanızı yeniden seçin.',
+    'mention_confirm_submit' => 'Devam et',
     'post_submit_btn' => 'gönder',
     'post_empty_error' => 'Gönderi içeriği boş olamaz.',
     'post_length_error' => 'Gönderi %d karakterden uzun olamaz.',
@@ -56,8 +61,13 @@ return [
     'post_invalid_request' => 'Geçersiz istek.',
     
     // CAPTCHA
-    'captcha_instruction' => '<strong>YEŞİL</strong> renkteki kelimeyi yazın:',
-    'captcha_placeholder' => 'Yeşil Kelimeyi Buraya Yazın',
+    'captcha_instruction' => 'Altı çizili <strong>yeşil</strong> kodu yazın veya sesli kodu dinleyin:',
+    'captcha_instruction_monochrome' => 'Altı çizili kodu yazın veya sesli kodu dinleyin:',
+    'captcha_placeholder' => 'Kodu buraya yazın',
+    'captcha_audio_label' => 'Sesli güvenlik kodu (yapay ses)',
+    'captcha_audio_link' => 'Sesli kodu ayrı aç',
+    'captcha_audio_unavailable' => 'Sesli doğrulama şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.',
+    'captcha_image_alt' => 'Altı çizili kodu içeren güvenlik resmi',
     
     // Cookie Compliance
     'cookie_notice_text' => 'Bu site, temel işlevsellik için çerezler kullanır.',
@@ -230,6 +240,7 @@ return [
     'perm.view_reports' => 'Raporları Görüntüle',
     'perm.moderate_content' => 'İçerikleri Denetle',
     'perm.manage_bad_words' => 'Yasaklı Kelimeleri Yönet',
+    'perm.manage_nlp_corrections' => 'NLP Düzeltmelerini Yönet',
     'perm.manage_whitelist' => 'Beyaz Listeyi Yönet',
     'perm.manage_roles' => 'Rolleri Yönet',
     'perm.manage_events' => 'Etkinlikleri Yönet',
@@ -257,6 +268,7 @@ return [
     // Notification types
     'notification_like' => 'Gönderini beğendi',
     'notification_reply' => 'Gönderine yanıt verdi',
+    'notification_thread_reply' => 'Katıldığın konuya yanıt verdi',
     'notification_follow' => 'Seni takip etmeye basladi',
     'notification_account_approved' => 'Hesabın onaylandı',
     'notification_report' => 'Gönderin rapor edildi veya silindi',

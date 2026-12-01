@@ -31,11 +31,13 @@ if ($favorites_enabled) {
             $images_map = function_exists('batch_get_images_for_posts') ? batch_get_images_for_posts($post_ids) : [];
             $polls_map  = function_exists('batch_get_polls_for_posts')  ? batch_get_polls_for_posts($post_ids)  : [];
             $tests_map  = function_exists('batch_get_tests_for_posts')  ? batch_get_tests_for_posts($post_ids)  : [];
+            $articles_map = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($post_ids) : [];
 
             foreach ($favorites as &$post) {
                 $post['image'] = $images_map[$post['id']] ?? null;
                 $post['poll']  = $polls_map[$post['id']]  ?? null;
                 $post['test']  = $tests_map[$post['id']]  ?? null;
+                $post['article'] = $articles_map[$post['id']] ?? null;
             }
             unset($post);
         }

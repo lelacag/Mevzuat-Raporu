@@ -50,17 +50,23 @@ $db = db_connect();
 
 try {
     $db->beginTransaction();
-    
-    // Update user premium status
-    $stmt = $db->prepare("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?");
-    $stmt->execute([$user_id]);
-    
+
+    // Clear premium flag, end date, and custom premium badges
+    if (function_exists('clear_user_premium_privileges')) {
+        clear_user_premium_privileges($user_id);
+    } else {
+        $stmt = $db->prepare("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?");
+        $stmt->execute([$user_id]);
+        $stmt = $db->prepare("UPDATE user_custom_badges SET status = 'rejected' WHERE user_id = ? AND status IN ('approved', 'pending')");
+        $stmt->execute([$user_id]);
+    }
+
     // Deactivate all subscriptions
     $stmt = $db->prepare("UPDATE premium_subscriptions SET status = 'cancelled' WHERE user_id = ? AND status = 'active'");
     $stmt->execute([$user_id]);
-    
+
     $db->commit();
-    
+
     log_admin_action('revoke_premium', 'revoked premium for user_id=' . $user_id, get_current_user_id());
     $_SESSION['flash'] = 'Premium revoked successfully';
     header('Location: ' . admin_revoke_redirect_target());

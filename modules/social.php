@@ -46,7 +46,7 @@ if (!function_exists('get_friend_suggestions')) {
         if (!$user_id) return [];
 
         $stmt = query(
-            "SELECT u.id, u.username, u.is_online, u.last_activity, COUNT(*) AS mutual_count
+            "SELECT u.id, u.username, u.profile_image, u.is_online, u.last_activity, COUNT(*) AS mutual_count
              FROM follows f1
              JOIN follows f2 ON f1.following_id = f2.follower_id
              JOIN users u ON u.id = f2.following_id
@@ -64,7 +64,7 @@ if (!function_exists('get_friend_suggestions')) {
         foreach ($rows as $r) {
             $mutual = intval($r['mutual_count']);
             $reason = $mutual > 0 ? ($mutual . ' ortak takipçi') : 'Önerilen';
-            $res[] = ['id' => $r['id'], 'username' => $r['username'], 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => $reason];
+            $res[] = ['id' => $r['id'], 'username' => $r['username'], 'profile_image' => $r['profile_image'] ?? null, 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => $reason];
             $selected_ids[] = $r['id'];
         }
 
@@ -75,10 +75,10 @@ if (!function_exists('get_friend_suggestions')) {
             $exclude = array_unique(array_merge([$user_id], $already, $selected_ids));
             $placeholders = implode(',', array_fill(0, max(1, count($exclude)), '?'));
             $params = array_merge($exclude, [$remaining]);
-            $sql = "SELECT id, username, is_online, last_activity FROM users WHERE deleted_at IS NULL AND email_verified = 1 AND id NOT IN ($placeholders) ORDER BY last_activity DESC LIMIT ?";
+            $sql = "SELECT id, username, profile_image, is_online, last_activity FROM users WHERE deleted_at IS NULL AND email_verified = 1 AND id NOT IN ($placeholders) ORDER BY last_activity DESC LIMIT ?";
             $stmt3 = query($sql, $params);
             foreach ($stmt3->fetchAll() as $r) {
-                $res[] = ['id' => $r['id'], 'username' => $r['username'], 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => 'Kullanıcı'];
+                $res[] = ['id' => $r['id'], 'username' => $r['username'], 'profile_image' => $r['profile_image'] ?? null, 'is_online' => !empty($r['is_online']), 'last_activity' => $r['last_activity'], 'reason' => 'Kullanıcı'];
                 if (count($res) >= $limit) break;
             }
         }

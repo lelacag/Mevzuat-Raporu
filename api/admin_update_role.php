@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/lang.php'; // defines t(); not loaded via header.php in API context
 
 if (!is_logged_in() || !admin_has_perm(null, 'manage_roles')) {
     $_SESSION['flash_error'] = t('unauthorized') !== 'unauthorized' ? t('unauthorized') : 'Yetkisiz';
@@ -33,6 +34,7 @@ $allowed_perm_keys = [
     'view_reports',
     'moderate_content',
     'manage_bad_words',
+    'manage_nlp_corrections',
     'manage_whitelist',
     'manage_roles',
     'manage_events',

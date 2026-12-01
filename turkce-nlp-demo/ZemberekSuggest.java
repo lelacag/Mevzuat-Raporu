@@ -6,6 +6,7 @@ import zemberek.morphology.TurkishMorphology;
 import zemberek.morphology.analysis.SingleAnalysis;
 import zemberek.morphology.analysis.WordAnalysis;
 import zemberek.morphology.analysis.WordAnalysisSurfaceFormatter;
+import zemberek.morphology.generator.WordGenerator;
 import zemberek.morphology.morphotactics.Morpheme;
 import zemberek.normalization.TurkishSentenceNormalizer;
 import zemberek.normalization.TurkishSpellChecker;
@@ -53,6 +54,50 @@ public class ZemberekSuggest {
     // Conjunction / relative clitics only (not case endings like ye/ya).
     private static final String[] CLITICS = {"de", "da", "ki"};
     private static final Set<String> QUESTION_PARTICLE_SET = new HashSet<>(Arrays.asList(QUESTION_PARTICLES));
+
+    /**
+     * Zemberek classpath lexicons (normalization/multi-word-replacements) plus local
+     * grammar-corrections.txt overrides. Applied before token correction.
+     */
+    private static final List<LexReplace> MULTI_WORD_REPLACEMENTS = loadMultiWordReplacements();
+    private static final Map<String, String> SINGLE_WORD_CORRECTIONS = loadSingleWordCorrections();
+
+    /**
+     * Multi-word proper / brand phrases kept in title case through polish.
+     * Longer phrases first.
+     */
+    private static final String[][] MULTIWORD_PROPER_PHRASES = {
+            {"mevzuat", "raporu"},
+            {"mevzuat", "rapor"},
+    };
+
+    private static final Set<String> DOMAIN_TLDS = new HashSet<>(Arrays.asList(
+            "com", "org", "net", "edu", "gov", "io", "co", "uk", "tr", "de", "fr", "ru",
+            "info", "biz", "app", "dev", "ai", "xyz", "me", "tv", "cc", "us", "ca",
+            "gmail", "hotmail", "yahoo", "outlook", "live", "msn", "icloud", "proton"
+    ));
+
+    private static final Pattern EMAIL_ANGLE = Pattern.compile(
+            "<\\s*[\\w.+\\-]+@[\\w.\\-]+\\.[\\p{L}]{2,}\\s*>",
+            Pattern.UNICODE_CASE
+    );
+    private static final Pattern EMAIL_BARE = Pattern.compile(
+            "(?<![\\w.+\\-])[\\w.+\\-]+@[\\w.\\-]+\\.[\\p{L}]{2,}(?![\\w.+\\-])",
+            Pattern.UNICODE_CASE
+    );
+    private static final Pattern URL_SPAN = Pattern.compile(
+            "https?://[^\\s<>\\]]+|www\\.[\\w.\\-]+\\.[\\p{L}]{2,}[^\\s<>\\]]*",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    private static final Pattern MARKDOWN_IMAGE = Pattern.compile(
+            "!\\[[^\\]]*\\]\\([^\\)]+\\)"
+    );
+    private static final Pattern DOMAIN_LIKE = Pattern.compile(
+            "(?<![\\w@])[\\p{L}\\d][\\w\\-]*\\.(?:com|org|net|edu|gov|io|co|uk|tr|de|info|biz|app|dev)(?:\\.[\\p{L}]{2,})?(?![\\w@])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    // ASCII-only placeholders so tokenizer/spacing treat them as word-like tokens.
+    private static final Pattern PROTECT_PLACEHOLDER = Pattern.compile("\\bZXSPAN(\\d+)XZ\\b");
 
     /**
      * Common non-pronoun hosts that often glue to -mi/-mu in informal writing
@@ -115,7 +160,7 @@ public class ZemberekSuggest {
     /** elon.io: Evet/Hayır/Peki/Yani and similar openers take a following comma. */
     private static final Set<String> DISCOURSE_OPENER_COMMA = new HashSet<>(Arrays.asList(
             "evet", "hayır", "hayir", "peki", "yani", "tabii", "tabi", "elbette",
-            "haydi", "hadi", "maalesef", "malesef", "lütfen", "lutfen", "tamam",
+            "haydi", "hadi", "lütfen", "lutfen", "tamam",
             "pekâlâ", "pekala", "aslında", "aslinda", "valla", "vallahi"
     ));
 
@@ -190,13 +235,38 @@ public class ZemberekSuggest {
         if (input == null || input.trim().isEmpty()) {
             return;
         }
+        writeAll(correct(input));
+    }
 
-        TurkishMorphology morphology = TurkishMorphology.createWithDefaults();
-        TurkishSpellChecker spellChecker = new TurkishSpellChecker(morphology);
-        TurkishSentenceNormalizer sentenceNormalizer = tryCreateSentenceNormalizer(morphology);
+    private static volatile TurkishSpellChecker sharedSpellChecker;
+    private static volatile TurkishSentenceNormalizer sharedSentenceNormalizer;
+    private static volatile boolean sentenceNormalizerResolved;
+
+    /**
+     * Full correction pipeline for one text; reusable from training/evaluation code
+     * (TurkishRuleLayer evaluate --model pipeline). Heavy Zemberek objects are shared.
+     *
+     * @param input raw user text
+     * @return corrected text ("" for blank input)
+     */
+    public static String correct(String input) {
+        if (input == null || input.trim().isEmpty()) {
+            return "";
+        }
+        input = quoteUnquotedReportedSpeech(input);
+        TurkishMorphology morphology = TurkishRuleLayer.defaultMorphology();
+        TurkishSpellChecker spellChecker = sharedSpellChecker(morphology);
+        TurkishSentenceNormalizer sentenceNormalizer = sharedSentenceNormalizer(morphology);
+
+        // Shield emails/URLs/markdown so tokenizer+polish cannot mangle gmail.com → Gmail. Çöm.
+        List<String> protectedSpans = new ArrayList<>();
+        String shielded = protectFragileSpans(input, protectedSpans);
+
+        // Lexicon pass from Zemberek multi-word-replacements + local grammar-corrections.
+        shielded = applyLexiconReplacements(shielded, morphology);
 
         // Pass 1: token-local correction including leetspeak / alphanumerical tokens.
-        String pass1 = correctTokens(input, morphology, spellChecker);
+        String pass1 = correctTokens(shielded, morphology, spellChecker);
 
         // Pass 2: optional full-sentence normalizer + LM when data is present.
         String pass2 = pass1;
@@ -211,9 +281,405 @@ public class ZemberekSuggest {
         // Pass 3: residual peel/proper on still-noisy tokens + harmony for free question particles.
         String pass3 = correctTokens(pass2, morphology, spellChecker);
         pass3 = applyQuestionParticleHarmony(pass3, morphology, spellChecker);
+        // Re-apply multi-word lexicon after peels (değilmi may become tokens then phrase).
+        pass3 = applyLexiconReplacements(pass3, morphology);
 
         String polished = polishText(normalizeSpaces(pass3), morphology);
-        writeAll(normalizeSpaces(polished));
+        polished = restoreFragileSpans(normalizeSpaces(polished), protectedSpans);
+        polished = applyMultiwordProperCasing(polished);
+        // Final deterministic gate: agreement, clitic spacing, contextual punctuation, capitals.
+        return new TurkishRuleLayer.PostProcessor(morphology).apply(normalizeSpaces(polished));
+    }
+
+    private static TurkishSpellChecker sharedSpellChecker(TurkishMorphology morphology) {
+        TurkishSpellChecker checker = sharedSpellChecker;
+        if (checker == null) {
+            synchronized (ZemberekSuggest.class) {
+                checker = sharedSpellChecker;
+                if (checker == null) {
+                    try {
+                        checker = new TurkishSpellChecker(morphology);
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    sharedSpellChecker = checker;
+                }
+            }
+        }
+        return checker;
+    }
+
+    private static TurkishSentenceNormalizer sharedSentenceNormalizer(TurkishMorphology morphology) {
+        if (!sentenceNormalizerResolved) {
+            synchronized (ZemberekSuggest.class) {
+                if (!sentenceNormalizerResolved) {
+                    sharedSentenceNormalizer = tryCreateSentenceNormalizer(morphology);
+                    sentenceNormalizerResolved = true;
+                }
+            }
+        }
+        return sharedSentenceNormalizer;
+    }
+
+    private static final class LexReplace {
+        final String from;
+        final String to;
+        final Pattern pattern;
+        final boolean glueSuffix;
+
+        LexReplace(String from, String to) {
+            this.from = from;
+            this.to = to;
+            // varol / sağol style: from is one token, to has a space — also match
+            // inflected tails (varolsun → var olsun).
+            this.glueSuffix = from.indexOf(' ') < 0 && to.indexOf(' ') >= 0 && from.length() >= 4;
+            String body = this.glueSuffix
+                    ? "(?<!\\p{L})(" + Pattern.quote(from) + ")(\\p{L}*)"
+                    : "(?<!\\p{L})(" + Pattern.quote(from) + ")(?!\\p{L})";
+            this.pattern = Pattern.compile(body, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        }
+    }
+
+    private static List<LexReplace> loadMultiWordReplacements() {
+        List<LexReplace> list = new ArrayList<>();
+        // Official Zemberek informal multi-word map (classpath).
+        loadEqualsMapResource("normalization/multi-word-replacements", list, true);
+        // Local demo overrides / extensions.
+        loadEqualsMapFile(Paths.get("grammar-corrections-multi.txt"), list, true);
+        loadEqualsMapFile(Paths.get("zemberek-data/grammar-corrections-multi.txt"), list, true);
+        // Glued singles with a spaced target (varol = var ol) must also run on the
+        // full string so inflected forms (varolsun) split before token polish.
+        loadEqualsMapFile(Paths.get("grammar-corrections.txt"), list, true);
+        loadEqualsMapFile(Paths.get("zemberek-data/grammar-corrections.txt"), list, true);
+        // Longest source first so "tabii ki de" wins over "tabii ki" fragments when both exist.
+        list.sort((a, b) -> Integer.compare(b.from.length(), a.from.length()));
+        return list;
+    }
+
+    private static Map<String, String> loadSingleWordCorrections() {
+        Map<String, String> map = new HashMap<>();
+        // High-precision common Turkish typos / orthography (used when spell is weak).
+        putCorrection(map, "redetti", "reddetti");
+        putCorrection(map, "redettim", "reddettim");
+        putCorrection(map, "redettik", "reddettik");
+        putCorrection(map, "redettin", "reddettin");
+        putCorrection(map, "unutlacak", "unutulacak");
+        putCorrection(map, "unutlacaksın", "unutulacaksın");
+        putCorrection(map, "unutlacak", "unutulacak");
+        putCorrection(map, "herkez", "herkes");
+        putCorrection(map, "herkeze", "herkese");
+        putCorrection(map, "herkezi", "herkesi");
+        putCorrection(map, "yalnış", "yanlış");
+        putCorrection(map, "yalnis", "yanlış");
+        putCorrection(map, "yanlis", "yanlış");
+        putCorrection(map, "suan", "şu an");
+        putCorrection(map, "şuan", "şu an");
+        putCorrection(map, "şuanda", "şu anda");
+        putCorrection(map, "suanda", "şu anda");
+        putCorrection(map, "varki", "var ki");
+        putCorrection(map, "tabiki", "tabii ki");
+        putCorrection(map, "tabikide", "tabii ki de");
+        putCorrection(map, "iyiki", "iyi ki");
+        putCorrection(map, "halbuki", "hâlbuki");
+        putCorrection(map, "birşey", "bir şey");
+        putCorrection(map, "birsey", "bir şey");
+        putCorrection(map, "bişey", "bir şey");
+        putCorrection(map, "bisey", "bir şey");
+        // Binary morphology still accepts herşey/tamamiyle; force modern orthography.
+        putCorrection(map, "herşey", "her şey");
+        putCorrection(map, "hersey", "her şey");
+        putCorrection(map, "herşeyi", "her şeyi");
+        putCorrection(map, "herseyi", "her şeyi");
+        putCorrection(map, "herşeye", "her şeye");
+        putCorrection(map, "herseye", "her şeye");
+        putCorrection(map, "herşeyin", "her şeyin");
+        putCorrection(map, "herseyin", "her şeyin");
+        putCorrection(map, "herşeyler", "her şeyler");
+        putCorrection(map, "herseyler", "her şeyler");
+        putCorrection(map, "herşeyimi", "her şeyimi");
+        putCorrection(map, "herşeyini", "her şeyini");
+        putCorrection(map, "tamamiyle", "tamamıyla");
+        putCorrection(map, "tamamiylen", "tamamıyla");
+        putCorrection(map, "kendne", "kendine");
+        putCorrection(map, "kendni", "kendini");
+        putCorrection(map, "geliyom", "geliyorum");
+        putCorrection(map, "gidiyom", "gidiyorum");
+        putCorrection(map, "yapıyom", "yapıyorum");
+        putCorrection(map, "ediyom", "ediyorum");
+        putCorrection(map, "biliyom", "biliyorum");
+        putCorrection(map, "hiçbi", "hiçbir");
+        putCorrection(map, "hicbi", "hiçbir");
+        putCorrection(map, "sagol", "sağ ol");
+        putCorrection(map, "sağol", "sağ ol");
+        putCorrection(map, "tşk", "teşekkür");
+        putCorrection(map, "tsk", "teşekkür");
+        putCorrection(map, "tskler", "teşekkürler");
+        putCorrection(map, "tsklr", "teşekkürler");
+        putCorrection(map, "fiat", "fiyat");
+        putCorrection(map, "fiatı", "fiyatı");
+        putCorrection(map, "cevabi", "cevabı"); // context: "cevabı sadece" (noun acc/p3)
+        // Allah / Teâlâ orthography (file lexicon also loads these; keep hard-coded safety net).
+        putCorrection(map, "allhutela", "Allahutaala");
+        putCorrection(map, "allahuteala", "Allahutaala");
+        putCorrection(map, "allahüteala", "Allahutaala");
+        putCorrection(map, "allahüteâlâ", "Allahutaala");
+        putCorrection(map, "allahutaala", "Allahutaala");
+        putCorrection(map, "acaip", "acayip");
+        putCorrection(map, "aferim", "aferin");
+        putCorrection(map, "afferin", "aferin");
+        putCorrection(map, "yada", "ya da");
+        putCorrection(map, "yinede", "yine de");
+        putCorrection(map, "malesef", "maalesef");
+        // Bare copula fragment (quote/clause "... di.") — not the noun "diş".
+        putCorrection(map, "di", "idi");
+        putCorrection(map, "dı", "idi");
+        // Load Zemberek candidates-manual only for unambiguous single targets (a = b).
+        loadSingleTargetResource("normalization/candidates-manual", map);
+        loadEqualsMapFileToSingle(Paths.get("grammar-corrections.txt"), map);
+        loadEqualsMapFileToSingle(Paths.get("zemberek-data/grammar-corrections.txt"), map);
+        return map;
+    }
+
+    private static void putCorrection(Map<String, String> map, String from, String to) {
+        if (from == null || to == null || from.isEmpty() || to.isEmpty()) {
+            return;
+        }
+        map.put(from.toLowerCase(TR), to);
+    }
+
+    private static void loadEqualsMapResource(String resource, List<LexReplace> out, boolean multiOnly) {
+        try (java.io.InputStream in = ZemberekSuggest.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) {
+                // jar layout may use leading path without classloader root; try alternate.
+                try (java.io.InputStream in2 = ClassLoader.getSystemResourceAsStream(resource)) {
+                    if (in2 == null) {
+                        return;
+                    }
+                    loadEqualsMapStream(in2, out, multiOnly);
+                    return;
+                }
+            }
+            loadEqualsMapStream(in, out, multiOnly);
+        } catch (Exception ignored) {
+            // Lexicon is optional.
+        }
+    }
+
+    private static void loadEqualsMapStream(java.io.InputStream in, List<LexReplace> out, boolean multiOnly)
+            throws Exception {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                String[] parts = splitLexLine(line);
+                if (parts == null) {
+                    continue;
+                }
+                String from = parts[0].trim();
+                String to = parts[1].trim();
+                if (from.isEmpty() || to.isEmpty()) {
+                    continue;
+                }
+                // candidates-manual style: "iyi=ıyı,iyi" → skip multi-target ambiguity here.
+                if (to.indexOf(',') >= 0) {
+                    continue;
+                }
+                // Phrase list: keep multi-word sources, plus glued singles whose
+                // target contains a space (varol = var ol, herşey = her şey).
+                if (multiOnly && from.indexOf(' ') < 0 && to.indexOf(' ') < 0) {
+                    continue;
+                }
+                out.add(new LexReplace(from.toLowerCase(TR), to));
+            }
+        }
+    }
+
+    private static void loadEqualsMapFile(Path path, List<LexReplace> out, boolean multiOnly) {
+        if (path == null || !Files.isRegularFile(path)) {
+            return;
+        }
+        try (java.io.InputStream in = Files.newInputStream(path)) {
+            loadEqualsMapStream(in, out, multiOnly);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void loadSingleTargetResource(String resource, Map<String, String> map) {
+        try (java.io.InputStream in = ZemberekSuggest.class.getClassLoader().getResourceAsStream(resource)) {
+            java.io.InputStream stream = in;
+            if (stream == null) {
+                stream = ClassLoader.getSystemResourceAsStream(resource);
+            }
+            if (stream == null) {
+                return;
+            }
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    line = line.trim();
+                    if (line.isEmpty() || line.startsWith("#")) {
+                        continue;
+                    }
+                    String[] parts = splitLexLine(line);
+                    if (parts == null) {
+                        continue;
+                    }
+                    String from = parts[0].trim().toLowerCase(TR);
+                    String to = parts[1].trim();
+                    if (from.isEmpty() || to.isEmpty() || to.indexOf(',') >= 0) {
+                        continue;
+                    }
+                    // Only keep when target is a clear single-token or intentional multi-word fix.
+                    if (!map.containsKey(from)) {
+                        map.put(from, to);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void loadEqualsMapFileToSingle(Path path, Map<String, String> map) {
+        if (path == null || !Files.isRegularFile(path)) {
+            return;
+        }
+        try (BufferedReader br = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                String[] parts = splitLexLine(line);
+                if (parts == null) {
+                    continue;
+                }
+                putCorrection(map, parts[0].trim(), parts[1].trim());
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String[] splitLexLine(String line) {
+        int eq = line.indexOf('=');
+        if (eq > 0) {
+            return new String[]{line.substring(0, eq), line.substring(eq + 1)};
+        }
+        // "a = b" form
+        String[] sp = line.split("\\s*=\\s*", 2);
+        if (sp.length == 2) {
+            return sp;
+        }
+        return null;
+    }
+
+    private static String applyLexiconReplacements(String text, TurkishMorphology morphology) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        String out = text;
+        // Single-word map first on tokens via regex per entry would be slow; apply multi-word list.
+        for (LexReplace rep : MULTI_WORD_REPLACEMENTS) {
+            Matcher m = rep.pattern.matcher(out);
+            StringBuffer sb = new StringBuffer();
+            boolean found = false;
+            while (m.find()) {
+                String matched = m.group(1);
+                String tail = rep.glueSuffix && m.groupCount() >= 2 && m.group(2) != null ? m.group(2) : "";
+                // A glue entry is a prefix match: hiçbi=hiç bir must not split hiçbir/hiçbiri, which
+                // are valid words, while varol+sun (varol itself valid) still becomes var olsun.
+                if (!tail.isEmpty() && !hasRegularAnalysis(morphology, matched)
+                        && hasRegularAnalysis(morphology, matched + tail)) {
+                    continue;
+                }
+                found = true;
+                String replacement = preserveCase(matched, rep.to) + tail;
+                m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+            }
+            if (found) {
+                m.appendTail(sb);
+                out = sb.toString();
+            }
+        }
+        return out;
+    }
+
+    private static String protectFragileSpans(String text, List<String> spans) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        String out = text;
+        out = protectPattern(out, MARKDOWN_IMAGE, spans);
+        out = protectPattern(out, URL_SPAN, spans);
+        out = protectPattern(out, EMAIL_ANGLE, spans);
+        out = protectPattern(out, EMAIL_BARE, spans);
+        out = protectPattern(out, DOMAIN_LIKE, spans);
+        return out;
+    }
+
+    private static String protectPattern(String text, Pattern pattern, List<String> spans) {
+        Matcher m = pattern.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String span = m.group();
+            String token = "ZXSPAN" + spans.size() + "XZ";
+            spans.add(span);
+            m.appendReplacement(sb, Matcher.quoteReplacement(token));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static boolean isProtectPlaceholder(String text) {
+        return text != null && PROTECT_PLACEHOLDER.matcher(text).matches();
+    }
+
+    private static String restoreFragileSpans(String text, List<String> spans) {
+        if (text == null || spans == null || spans.isEmpty()) {
+            return text;
+        }
+        Matcher m = PROTECT_PLACEHOLDER.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            int idx;
+            try {
+                idx = Integer.parseInt(m.group(1));
+            } catch (NumberFormatException e) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group()));
+                continue;
+            }
+            String repl = (idx >= 0 && idx < spans.size()) ? spans.get(idx) : m.group();
+            m.appendReplacement(sb, Matcher.quoteReplacement(repl));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** Keep "Mevzuat Raporu" title-cased as a fixed multi-word proper. */
+    private static String applyMultiwordProperCasing(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        String out = text;
+        for (String[] phrase : MULTIWORD_PROPER_PHRASES) {
+            StringBuilder src = new StringBuilder();
+            StringBuilder dst = new StringBuilder();
+            for (int i = 0; i < phrase.length; i++) {
+                if (i > 0) {
+                    src.append(' ');
+                    dst.append(' ');
+                }
+                src.append(phrase[i]);
+                dst.append(Turkish.capitalize(phrase[i]));
+            }
+            Pattern p = Pattern.compile("(?<!\\p{L})" + Pattern.quote(src.toString()) + "(?!\\p{L})",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            out = p.matcher(out).replaceAll(Matcher.quoteReplacement(dst.toString()));
+        }
+        return out;
     }
 
     private static String correctTokens(
@@ -221,26 +687,26 @@ public class ZemberekSuggest {
             TurkishMorphology morphology,
             TurkishSpellChecker spellChecker
     ) {
-        List<Token> tokens = TurkishTokenizer.DEFAULT.tokenize(input);
         StringBuilder out = new StringBuilder();
-        for (Token token : tokens) {
-            String tokenText = token.getText();
-            String replacement = tokenText;
-            Token.Type type = token.getType();
+        String previousSubjectPerson = null;
+        for (String sentence : splitSentences(input)) {
+            PersonContext personContext = analyzePersonContext(sentence, morphology);
+            personContext.previousSubjectPerson = previousSubjectPerson;
+            for (Token token : TurkishTokenizer.DEFAULT.tokenize(sentence)) {
+                String tokenText = token.getText();
+                String replacement = tokenText;
+                Token.Type type = token.getType();
 
-            if (type == Token.Type.Word
-                    || type == Token.Type.WordWithSymbol
-                    || type == Token.Type.WordAlphanumerical
-                    || type == Token.Type.UnknownWord) {
-                if (!isProtectedToken(type, tokenText)) {
-                    replacement = correctWord(tokenText, morphology, spellChecker);
+                if (isWordishType(type) && !isProtectedToken(type, tokenText)) {
+                    replacement = correctWord(tokenText, personContext, morphology, spellChecker);
                 }
-            }
 
-            if (shouldPrependSpace(out, replacement, token)) {
-                out.append(' ');
+                if (shouldPrependSpace(out, replacement, token)) {
+                    out.append(' ');
+                }
+                out.append(replacement);
             }
-            out.append(replacement);
+            previousSubjectPerson = personContext.subjectPerson;
         }
         return normalizeSpaces(out.toString());
     }
@@ -259,7 +725,36 @@ public class ZemberekSuggest {
         if (tokenText == null || tokenText.isEmpty()) {
             return true;
         }
+        // Placeholders from protectFragileSpans.
+        if (isProtectPlaceholder(tokenText)) {
+            return true;
+        }
+        // Bare domain leftovers / TLD-like tokens should not be "corrected".
+        if (isDomainishToken(tokenText)) {
+            return true;
+        }
         return isPureNumber(tokenText);
+    }
+
+    private static boolean isDomainishToken(String tokenText) {
+        if (tokenText == null || tokenText.isEmpty()) {
+            return false;
+        }
+        String lower = tokenText.toLowerCase(TR);
+        if (DOMAIN_TLDS.contains(lower)) {
+            return true;
+        }
+        if (lower.indexOf('@') >= 0) {
+            return true;
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")) {
+            return true;
+        }
+        // host.tld
+        if (DOMAIN_LIKE.matcher(tokenText).matches()) {
+            return true;
+        }
+        return false;
     }
 
     private static TurkishSentenceNormalizer tryCreateSentenceNormalizer(TurkishMorphology morphology) {
@@ -511,11 +1006,26 @@ public class ZemberekSuggest {
 
     private static String correctWord(
             String text,
+            PersonContext personContext,
             TurkishMorphology morphology,
             TurkishSpellChecker spellChecker
     ) {
         if (text == null || text.isEmpty()) {
             return text;
+        }
+        if (isProtectPlaceholder(text)) {
+            return text;
+        }
+        if (isDomainishToken(text)) {
+            return text;
+        }
+
+        // (helpers defined with protectFragileSpans)
+
+        // High-precision lexicon (Zemberek multi-word leftovers + local grammar typos).
+        String lex = trySingleWordLexicon(text);
+        if (lex != null) {
+            return lex;
         }
 
         // Leetspeak / digit-letter mixes first (3vl3r3 -> evlere). Also helps WordAlphanumerical.
@@ -533,18 +1043,27 @@ public class ZemberekSuggest {
         // Spell-OK words can still hide glued question particles with a false morphology
         // (Bizimi = biz+P1sg+Acc, intended "bizi mi"). Try a narrow question peel first.
         // Do not peel solid possessives (odamı) or ordinary words (kitapta, sandınız).
-        if (spellChecker.check(text)) {
+        if (spellChecker.check(text) || isCanonicalDictionaryWord(text, morphology)) {
             String gluedQ = tryPeelGluedQuestionParticle(text, morphology, spellChecker);
             if (gluedQ != null) {
                 return gluedQ;
             }
+            // Prefer dictionary lemma over false proper-with-apostrophe on title-case names
+            // that also have regular analyses (Candan, Aslan stay intact).
             if (Character.isUpperCase(text.charAt(0)) || hasApostrophe(text)) {
-                String proper = tryFormatProperNoun(text, morphology, false);
-                if (proper != null) {
-                    return proper;
+                if (!hasRegularAnalysis(morphology, text) || hasApostrophe(text)) {
+                    String proper = tryFormatProperNoun(text, morphology, false);
+                    if (proper != null) {
+                        return proper;
+                    }
                 }
             }
             return text;
+        }
+
+        String formalFuture = tryFormalFutureSpelling(text, morphology);
+        if (formalFuture != null) {
+            return formalFuture;
         }
 
         // Whole-word deasciify first when the full token becomes valid (boyle -> böyle).
@@ -569,6 +1088,12 @@ public class ZemberekSuggest {
             }
         }
 
+        String inflectionRepair = tryRepairInflectionTypos(
+                text, personContext, morphology, spellChecker);
+        if (inflectionRepair != null) {
+            return inflectionRepair;
+        }
+
         String proper = tryFormatProperNoun(text, morphology, false);
         if (proper != null) {
             return proper;
@@ -576,13 +1101,308 @@ public class ZemberekSuggest {
 
         List<String> suggestions = spellChecker.suggestForWord(text);
         if (suggestions != null && !suggestions.isEmpty()) {
-            String best = pickBestSuggestion(text, suggestions, morphology, spellChecker);
+            String best = pickBestSuggestion(
+                    text, suggestions, morphology, spellChecker, personContext);
             if (best != null) {
                 return best;
             }
         }
 
         return text;
+    }
+
+    private static String tryFormalFutureSpelling(String text, TurkishMorphology morphology) {
+        String lower = text.toLowerCase(TR);
+        Set<String> candidates = new LinkedHashSet<>();
+        for (int i = 1; i + 3 < lower.length(); i++) {
+            if ("ıiuü".indexOf(lower.charAt(i)) < 0 || lower.charAt(i + 1) != 'c'
+                    || "ae".indexOf(lower.charAt(i + 2)) < 0
+                    || "kğ".indexOf(lower.charAt(i + 3)) < 0) {
+                continue;
+            }
+            String candidate = lower.substring(0, i) + lower.charAt(i + 2)
+                    + lower.substring(i + 1);
+            for (SingleAnalysis analysis : morphology.analyze(candidate)) {
+                if (!isRegularAnalysis(analysis)) {
+                    continue;
+                }
+                int offset = 0;
+                for (SingleAnalysis.MorphemeData data : analysis.getMorphemeDataList()) {
+                    // The changed vowel must belong to the future suffix, not the stem.
+                    if (offset == i && ("Fut".equals(data.morpheme.id)
+                            || "FutPart".equals(data.morpheme.id))) {
+                        candidates.add(candidate);
+                    }
+                    offset += data.surface.length();
+                }
+            }
+        }
+        return candidates.size() == 1 ? preserveCase(text, candidates.iterator().next()) : null;
+    }
+
+    private static String tryRepairInflectionTypos(
+            String text,
+            PersonContext personContext,
+            TurkishMorphology morphology,
+            TurkishSpellChecker spellChecker
+    ) {
+        if (text.length() < 9 || text.length() > 40 || hasApostrophe(text)
+                || spellChecker.check(text) || !containsOnlyLetters(text)) {
+            return null;
+        }
+
+        String lower = text.toLowerCase(TR);
+        Set<String> candidates = new LinkedHashSet<>();
+        List<String> seeds = new ArrayList<>();
+        seeds.add(lower);
+        for (int i = 1; i < lower.length(); i++) {
+            if (lower.charAt(i) == lower.charAt(i - 1)) {
+                seeds.add(lower.substring(0, i) + lower.substring(i + 1));
+            }
+        }
+
+        for (String seed : seeds) {
+            candidates.add(seed);
+            int suffixStart = Math.max(0, seed.length() - 8);
+            for (int i = suffixStart; i < seed.length(); i++) {
+                candidates.add(seed.substring(0, i) + seed.substring(i + 1));
+                for (int j = i + 1; j < seed.length(); j++) {
+                    candidates.add(seed.substring(0, i)
+                            + seed.substring(i + 1, j)
+                            + seed.substring(j + 1));
+                }
+            }
+        }
+
+        String best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (String candidate : candidates) {
+            int distance = levenshtein(lower, candidate);
+            if (candidate.length() < 6 || distance == 0 || distance > 3
+                    || !hasRegularAnalysis(morphology, candidate)) {
+                continue;
+            }
+            int score = 120 - (distance * 18);
+            score += scorePersonAgreement(candidate, personContext, morphology);
+            if (score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        if (best == null || bestScore < 55) {
+            return null;
+        }
+        return preserveCase(text, best);
+    }
+
+    private static boolean containsOnlyLetters(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (!Character.isLetter(cp)) {
+                return false;
+            }
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
+
+    private static final class PersonContext {
+        boolean firstPluralSubjectPronoun;
+        boolean secondPluralSubjectPronoun;
+        boolean firstPluralPossessor;
+        boolean secondPluralPossessor;
+        boolean reflexive;
+        String subjectPerson;
+        String previousSubjectPerson;
+        boolean question;
+    }
+
+    private static PersonContext analyzePersonContext(
+            String sentenceContext,
+            TurkishMorphology morphology
+    ) {
+        PersonContext context = new PersonContext();
+        context.question = sentenceContext.indexOf('?') >= 0;
+        for (Token token : TurkishTokenizer.DEFAULT.tokenize(sentenceContext)) {
+            String word = token.getText();
+            if (word == null || word.isEmpty() || !containsOnlyLetters(word)) {
+                continue;
+            }
+            context.question |= QUESTION_PARTICLE_SET.contains(word.toLowerCase(TR));
+            String questionHost = questionParticleHost(word, morphology);
+            if (questionHost != null) {
+                context.question = true;
+                word = questionHost;
+            }
+            WordAnalysis wordAnalysis = morphology.analyze(word);
+            Set<String> finitePersons = new HashSet<>();
+            for (SingleAnalysis analysis : wordAnalysis) {
+                if (analysis.isUnknown() || analysis.isRuntime()
+                        || analysis.getDictionaryItem().secondaryPos == SecondaryPos.ProperNoun
+                        || analysis.getDictionaryItem().secondaryPos == SecondaryPos.Abbreviation) {
+                    continue;
+                }
+                String finitePerson = finiteVerbPerson(analysis);
+                if (finitePerson != null) {
+                    finitePersons.add(finitePerson);
+                }
+                if (analysis.getPos() == PrimaryPos.Pronoun) {
+                    String lemma = analysis.getDictionaryItem().lemma.toLowerCase(TR);
+                    context.reflexive |= "kendi".equals(lemma);
+                    boolean firstPlural = "biz".equals(lemma);
+                    boolean secondPlural = "siz".equals(lemma);
+                    boolean genitive = false;
+                    boolean oblique = false;
+                    for (Morpheme morpheme : analysis.getMorphemes()) {
+                        switch (morpheme.id) {
+                            case "Gen":
+                                genitive = true;
+                                break;
+                            case "Acc": case "Dat": case "Loc": case "Abl": case "Ins": case "Equ":
+                                oblique = true;
+                                break;
+                        }
+                    }
+                    // Unmarked pronouns have no Nom tag; Acc/Dat/etc. are not owners.
+                    if (genitive) {
+                        context.firstPluralPossessor |= firstPlural;
+                        context.secondPluralPossessor |= secondPlural;
+                    } else if (!oblique) {
+                        context.firstPluralSubjectPronoun |= firstPlural;
+                        context.secondPluralSubjectPronoun |= secondPlural;
+                    }
+                }
+            }
+            // Keep the last finite predicate, not the agreement inside a participle.
+            if (!finitePersons.isEmpty()) {
+                context.subjectPerson = finitePersons.size() == 1
+                        ? finitePersons.iterator().next() : null;
+            }
+        }
+        return context;
+    }
+
+    private static String finiteVerbPerson(SingleAnalysis analysis) {
+        return TurkishRuleLayer.finiteVerbPerson(analysis);
+    }
+
+    private static String questionParticleHost(String word, TurkishMorphology morphology) {
+        String lower = word.toLowerCase(TR);
+        for (String particle : QUESTION_PARTICLES) {
+            if (lower.length() <= particle.length() + 2 || !lower.endsWith(particle)) {
+                continue;
+            }
+            String host = word.substring(0, word.length() - particle.length());
+            if (hasContentVerbAnalysis(morphology, host)) {
+                return host;
+            }
+        }
+        return null;
+    }
+
+    private static int scorePersonAgreement(
+            String candidate,
+            PersonContext context,
+            TurkishMorphology morphology
+    ) {
+        if (context == null) {
+            return 0;
+        }
+        boolean candidateFirstPlural = false;
+        boolean candidateSecondPlural = false;
+        WordAnalysis candidateAnalysis = morphology.analyze(candidate);
+        for (SingleAnalysis analysis : candidateAnalysis) {
+            if (analysis.isUnknown() || analysis.isRuntime()) {
+                continue;
+            }
+            for (Morpheme morpheme : analysis.getMorphemes()) {
+                if ("P1pl".equals(morpheme.id)) {
+                    candidateFirstPlural = true;
+                } else if ("P2pl".equals(morpheme.id)) {
+                    candidateSecondPlural = true;
+                }
+            }
+        }
+        if (candidateFirstPlural == candidateSecondPlural) {
+            return 0;
+        }
+
+        String preferredPerson;
+        int weight;
+        boolean pluralSubject = "A1pl".equals(context.subjectPerson)
+                || "A2pl".equals(context.subjectPerson);
+        if (context.firstPluralPossessor != context.secondPluralPossessor) {
+            preferredPerson = context.firstPluralPossessor ? "A1pl" : "A2pl";
+            weight = 40;
+        } else if (context.reflexive && pluralSubject) {
+            preferredPerson = context.subjectPerson;
+            weight = 24;
+        } else if (context.firstPluralSubjectPronoun != context.secondPluralSubjectPronoun) {
+            preferredPerson = context.firstPluralSubjectPronoun ? "A1pl" : "A2pl";
+            weight = 24;
+        } else if (pluralSubject && context.subjectPerson.equals(context.previousSubjectPerson)) {
+            // Subject continuity is a preference, weaker than an explicit local owner.
+            preferredPerson = context.subjectPerson;
+            weight = 16;
+        } else if ("A1pl".equals(context.subjectPerson) && context.question) {
+            preferredPerson = "A2pl";
+            weight = 8;
+        } else {
+            return 0;
+        }
+        boolean agrees = "A1pl".equals(preferredPerson) ? candidateFirstPlural : candidateSecondPlural;
+        return agrees ? weight : -weight;
+    }
+
+    private static String trySingleWordLexicon(String text) {
+        if (text == null || text.isEmpty() || SINGLE_WORD_CORRECTIONS.isEmpty()) {
+            return null;
+        }
+        String lower = text.toLowerCase(TR);
+        String to = SINGLE_WORD_CORRECTIONS.get(lower);
+        if (to != null && !to.equals(lower) && !to.equals(text) && !to.equalsIgnoreCase(text)) {
+            return preserveCase(text, to);
+        }
+        // Longest glued prefix whose target contains a space: varolsun → var olsun.
+        String bestFrom = null;
+        String bestTo = null;
+        for (Map.Entry<String, String> e : SINGLE_WORD_CORRECTIONS.entrySet()) {
+            String from = e.getKey();
+            String dest = e.getValue();
+            if (from == null || dest == null || dest.indexOf(' ') < 0 || from.length() < 4) {
+                continue;
+            }
+            if (!lower.startsWith(from) || lower.length() <= from.length()) {
+                continue;
+            }
+            if (bestFrom != null && from.length() <= bestFrom.length()) {
+                continue;
+            }
+            String rest = lower.substring(from.length());
+            if (rest.isEmpty()) {
+                continue;
+            }
+            boolean letters = true;
+            for (int i = 0; i < rest.length(); ) {
+                int cp = rest.codePointAt(i);
+                if (!Character.isLetter(cp)) {
+                    letters = false;
+                    break;
+                }
+                i += Character.charCount(cp);
+            }
+            if (!letters) {
+                continue;
+            }
+            bestFrom = from;
+            bestTo = dest;
+        }
+        if (bestFrom == null || bestTo == null) {
+            return null;
+        }
+        String head = text.substring(0, bestFrom.length());
+        String tail = text.substring(bestFrom.length());
+        return preserveCase(head, bestTo) + tail;
     }
 
 
@@ -1045,15 +1865,70 @@ public class ZemberekSuggest {
             if (fixedHead == null) {
                 continue;
             }
+            boolean safeHost = isSafeQuestionPeelHost(morphology, fixedHead)
+                    || isSafeQuestionPeelHost(morphology, head);
             // Pronoun / allowlisted discourse host / finite verb only.
             // Ordinary nouns (oda, araba, kitabı) stay glued (odamı, kitabımı).
-            if (!isSafeQuestionPeelHost(morphology, fixedHead)
-                    && !isSafeQuestionPeelHost(morphology, head)) {
+            if (!safeHost) {
+                continue;
+            }
+            // Solid noun/adj possessives (adamı, odamı) stay whole UNLESS residual is a
+            // real peel host such as a pronoun (Bizimi → Bizi mi).
+            if (hasSolidNominalPossessiveOrCase(morphology, text)
+                    && !hasPronounAnalysis(morphology, fixedHead)
+                    && !hasPronounAnalysis(morphology, head)
+                    && !QUESTION_PEEL_HOST_ALLOWLIST.contains(fixedHead.toLowerCase(TR))
+                    && !QUESTION_PEEL_HOST_ALLOWLIST.contains(head.toLowerCase(TR))) {
                 continue;
             }
             return fixedHead + " " + particle.toLowerCase(TR);
         }
         return null;
+    }
+
+    /**
+     * True when the surface is already a normal noun/adj with possessive or core case
+     * (P1sg/P2sg/P3sg/Acc/Dat/Loc/Abl/Ins/Gen). Blocks adamı→ada mı, odamı→oda mı.
+     */
+    private static boolean hasSolidNominalPossessiveOrCase(TurkishMorphology morphology, String word) {
+        if (word == null || word.isEmpty()) {
+            return false;
+        }
+        WordAnalysis analysis = morphology.analyze(word);
+        for (SingleAnalysis single : analysis) {
+            if (single.isUnknown() || single.isRuntime()) {
+                continue;
+            }
+            PrimaryPos pos = single.getDictionaryItem().primaryPos;
+            // Pronouns are peel hosts (Bizimi→Bizi mi); only block solid noun/adj forms.
+            if (pos != PrimaryPos.Noun && pos != PrimaryPos.Adjective
+                    && pos != PrimaryPos.Numeral) {
+                continue;
+            }
+            SecondaryPos spos = single.getDictionaryItem().secondaryPos;
+            if (spos == SecondaryPos.ProperNoun || spos == SecondaryPos.Abbreviation) {
+                // Proper peels can still be useful (Ankara'mı); handled elsewhere.
+                continue;
+            }
+            boolean hasPossOrCase = false;
+            for (Morpheme morpheme : single.getMorphemes()) {
+                String id = morpheme.id;
+                if (id == null) {
+                    continue;
+                }
+                if (id.equals("P1sg") || id.equals("P2sg") || id.equals("P3sg")
+                        || id.equals("P1pl") || id.equals("P2pl") || id.equals("P3pl")
+                        || id.equals("Acc") || id.equals("Dat") || id.equals("Loc")
+                        || id.equals("Abl") || id.equals("Ins") || id.equals("Gen")) {
+                    hasPossOrCase = true;
+                    break;
+                }
+            }
+            if (hasPossOrCase) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1072,6 +1947,7 @@ public class ZemberekSuggest {
             return true;
         }
         // Finite / content verbs make natural tag-question hosts (geliyor mu).
+        // Bare imperatives (ada←adamak) must not qualify — they caused adamı→ada mı.
         return hasContentVerbAnalysis(morphology, head);
     }
 
@@ -1104,24 +1980,37 @@ public class ZemberekSuggest {
             if (single.getDictionaryItem().primaryPos != PrimaryPos.Verb) {
                 continue;
             }
-            // Skip bare imperative-looking analyses (var -> varmak Imp) without tense/aspect.
-            boolean tenseOrPerson = false;
+            boolean hasImp = false;
+            boolean hasFiniteTense = false;
+            boolean hasPerson = false;
             for (Morpheme morpheme : single.getMorphemes()) {
                 String id = morpheme.id;
                 if (id == null) {
                     continue;
                 }
+                if (id.equals("Imp") || id.startsWith("Imp")) {
+                    hasImp = true;
+                }
                 if (id.startsWith("Past") || id.startsWith("Pres") || id.startsWith("Fut")
                         || id.startsWith("Prog") || id.startsWith("Aor") || id.startsWith("Neces")
                         || id.startsWith("Cond") || id.startsWith("Opt") || id.startsWith("Desr")
-                        || id.equals("A1sg") || id.equals("A2sg") || id.equals("A3sg")
-                        || id.equals("A1pl") || id.equals("A2pl") || id.equals("A3pl")
-                        || id.equals("Neg")) {
-                    tenseOrPerson = true;
-                    break;
+                        || id.equals("Neg") || id.equals("Unable") || id.equals("Able")
+                        || id.equals("Narr") || id.equals("While") || id.equals("When")
+                        || id.equals("AfterDoing") || id.equals("ByDoing") || id.equals("Inf1")
+                        || id.equals("Inf2") || id.equals("Inf3") || id.equals("FeelLike")
+                        || id.equals("EverSince") || id.equals("Almost") || id.equals("Hastily")) {
+                    hasFiniteTense = true;
+                }
+                if (id.equals("A1sg") || id.equals("A2sg") || id.equals("A3sg")
+                        || id.equals("A1pl") || id.equals("A2pl") || id.equals("A3pl")) {
+                    hasPerson = true;
                 }
             }
-            if (tenseOrPerson) {
+            // Accept progressive/past/etc. finite verbs; reject bare Imp (ada, gel, bak).
+            if (hasFiniteTense) {
+                return true;
+            }
+            if (hasPerson && !hasImp) {
                 return true;
             }
         }
@@ -1273,8 +2162,13 @@ public class ZemberekSuggest {
         if (head == null || head.isEmpty()) {
             return false;
         }
-        if (Character.isUpperCase(head.charAt(0)) || hasApostrophe(head)) {
+        if (hasApostrophe(head)) {
             return true;
+        }
+        if (Character.isUpperCase(head.charAt(0))) {
+            // Sentence-initial capital is not proof of a name: Gerçektende -> Gerçekten de,
+            // not Gerçek'ten de. Function words keep their regular reading.
+            return !isRegularFunctionWord(morphology, head.toLowerCase(TR));
         }
         // Lowercase residual: accept proper form only if the head is not already a
         // solid regular dictionary word (prevents sandınız -> Sand'ınız).
@@ -1329,6 +2223,11 @@ public class ZemberekSuggest {
         if (hasRegular && !allowDespiteRegular) {
             // Lowercase regular words must not become Sand'ınız / Bilir'dik / Olur.
             if (!Character.isUpperCase(text.charAt(0))) {
+                return null;
+            }
+            // Title-case words that already have a solid regular analysis should stay
+            // (Candan, Aslan) instead of false Can'dan / As'lan from proper peel.
+            if (!hasApostrophe(text)) {
                 return null;
             }
         }
@@ -1395,6 +2294,19 @@ public class ZemberekSuggest {
         return formatted;
     }
 
+    /**
+     * Function words safe to demote when wrongly title-cased mid-sentence
+     * ("Biz gittik" leftovers). Content words / surnames keep their capital.
+     */
+    private static final Set<String> MID_SENTENCE_CASE_DEMOTE = new HashSet<>(Arrays.asList(
+            "ben", "sen", "o", "biz", "siz", "bu", "şu", "ve", "veya", "ile", "ya",
+            "da", "de", "ki", "mi", "mı", "mu", "mü", "ama", "fakat", "çünkü",
+            "için", "gibi", "kadar", "daha", "en", "çok", "az", "bir", "her",
+            "hiç", "hep", "şimdi", "sonra", "önce", "ise", "eğer", "eğer",
+            "var", "yok", "diye", "dedi", "hem", "ne", "nasıl", "neden", "niçin",
+            "to", "date", "subject", "from", "sent"
+    ));
+
     private static boolean isLikelyProperSurface(String text, TurkishMorphology morphology) {
         if (text == null || text.isEmpty()) {
             return false;
@@ -1402,19 +2314,27 @@ public class ZemberekSuggest {
         if (hasApostrophe(text) && Character.isUpperCase(text.charAt(0))) {
             return true;
         }
-        // Only treat as proper for casing if analysis is proper-dominant (no regular analysis).
-        if (hasRegularAnalysis(morphology, text)) {
-            return false;
-        }
         WordAnalysis analysis = morphology.analyze(text);
+        boolean hasProper = false;
+        boolean hasRegular = false;
         for (SingleAnalysis single : analysis) {
             if (single.isUnknown()) {
                 continue;
             }
             SecondaryPos spos = single.getDictionaryItem().secondaryPos;
             if (spos == SecondaryPos.ProperNoun || spos == SecondaryPos.Abbreviation) {
-                return true;
+                hasProper = true;
+            } else if (!single.isRuntime()) {
+                hasRegular = true;
             }
+        }
+        // Title-case token with a proper reading (Candan) wins over regular homograph.
+        if (Character.isUpperCase(text.charAt(0)) && hasProper) {
+            return true;
+        }
+        // Proper-only analyses.
+        if (hasProper && !hasRegular) {
+            return true;
         }
         return false;
     }
@@ -1422,11 +2342,38 @@ public class ZemberekSuggest {
     private static boolean hasRegularAnalysis(TurkishMorphology morphology, String text) {
         WordAnalysis analysis = morphology.analyze(text);
         for (SingleAnalysis single : analysis) {
-            if (single.isUnknown() || single.isRuntime()) {
+            if (isRegularAnalysis(single)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isRegularAnalysis(SingleAnalysis analysis) {
+        return TurkishRuleLayer.isRegularAnalysis(analysis);
+    }
+
+    private static boolean isRegularFunctionWord(TurkishMorphology morphology, String word) {
+        for (SingleAnalysis analysis : morphology.analyze(word)) {
+            if (!isRegularAnalysis(analysis)) {
                 continue;
             }
-            SecondaryPos spos = single.getDictionaryItem().secondaryPos;
-            if (spos != SecondaryPos.ProperNoun && spos != SecondaryPos.Abbreviation) {
+            switch (analysis.getDictionaryItem().primaryPos) {
+                case Adverb: case Conjunction: case PostPositive: case Pronoun:
+                case Determiner: case Question: case Interjection:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isCanonicalDictionaryWord(String text, TurkishMorphology morphology) {
+        String lower = text.toLowerCase(TR);
+        for (SingleAnalysis analysis : morphology.analyze(text)) {
+            if (isRegularAnalysis(analysis)
+                    && lower.equals(analysis.getDictionaryItem().lemma.toLowerCase(TR))) {
                 return true;
             }
         }
@@ -1473,6 +2420,16 @@ public class ZemberekSuggest {
             List<String> suggestions,
             TurkishMorphology morphology,
             TurkishSpellChecker spellChecker
+    ) {
+        return pickBestSuggestion(original, suggestions, morphology, spellChecker, null);
+    }
+
+    private static String pickBestSuggestion(
+            String original,
+            List<String> suggestions,
+            TurkishMorphology morphology,
+            TurkishSpellChecker spellChecker,
+            PersonContext personContext
     ) {
         String best = null;
         int bestScore = Integer.MIN_VALUE;
@@ -1531,6 +2488,22 @@ public class ZemberekSuggest {
             if (hasRegularAnalysis(morphology, candidate)) {
                 score += 6;
             }
+            // Prefer non-apostrophe candidates when the original had none
+            // (redetti -> reddetti, not Reset'ti).
+            if (!originalHasApos && !candidateHasApos && spellChecker.check(candidate)) {
+                score += 10;
+            }
+            score += scorePersonAgreement(candidate, personContext, morphology);
+            // Prefer passive/longer morphologically richer fixes for missing letters
+            // (unutlacak -> unutulacak over unutacak).
+            if (candNorm.length() == origNorm.length() + 1 && hasRegularAnalysis(morphology, candidate)) {
+                score += 8;
+            }
+            // Lexicon-backed preferred target.
+            String lexTarget = SINGLE_WORD_CORRECTIONS.get(origNorm);
+            if (lexTarget != null && candNorm.equals(lexTarget.toLowerCase(TR))) {
+                score += 40;
+            }
 
             if (score > bestScore) {
                 bestScore = score;
@@ -1546,6 +2519,10 @@ public class ZemberekSuggest {
             return preserveCase(original, best);
         }
         if (hasApostrophe(best)) {
+            // Never invent apostrophes for lowercase/common misspellings.
+            if (!hasApostrophe(original) && !Character.isUpperCase(original.charAt(0))) {
+                return null;
+            }
             return best;
         }
         return best.toLowerCase(TR);
@@ -1572,6 +2549,26 @@ public class ZemberekSuggest {
         return out.toString();
     }
 
+    private static String quoteUnquotedReportedSpeech(String text) {
+        Pattern candidatePattern = Pattern.compile(
+                "(^|[.!?…][ \\t]+)([^.!?…\"“”«»\\n\\r]*[!?…])([ \\t]+)([\\p{L}]+)",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+        );
+        Matcher matcher = candidatePattern.matcher(text);
+        StringBuffer result = new StringBuffer();
+        while (matcher.find()) {
+            if (!isQuoteReportingContinuer(matcher.group(4))) {
+                matcher.appendReplacement(result, Matcher.quoteReplacement(matcher.group()));
+                continue;
+            }
+            String replacement = matcher.group(1) + "\"" + matcher.group(2) + "\""
+                    + matcher.group(3) + matcher.group(4);
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
     /**
      * Split on sentence-final . ! ? … but not ordinals (3.), decimals, dates (15.06.2026),
      * times (14.30), punctuation inside quotes, or periods before a closing quote + reporting verb.
@@ -1580,22 +2577,71 @@ public class ZemberekSuggest {
         List<String> result = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         int quoteDepth = 0;
+        // Track how long we have been "inside" quotes without a close; Gmail pastes
+        // often have unbalanced '' / '" sequences that would otherwise swallow the
+        // rest of the document and force a false final '?' from a free mi.
+        int charsSinceQuoteOpen = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             current.append(c);
-            if (c == '"' || c == '“' || c == '”' || c == '«' || c == '»') {
+
+            // Paragraph break always ends a sentence and clears sticky quote state.
+            if (c == '\n') {
+                int j = i + 1;
+                while (j < text.length() && (text.charAt(j) == '\r')) {
+                    j++;
+                }
+                if (j < text.length() && text.charAt(j) == '\n') {
+                    // absorb extra newlines into current, then flush
+                    while (i + 1 < text.length() && (text.charAt(i + 1) == '\n' || text.charAt(i + 1) == '\r')) {
+                        i++;
+                        current.append(text.charAt(i));
+                    }
+                    String piece = current.toString().trim();
+                    if (!piece.isEmpty()) {
+                        result.add(piece);
+                    }
+                    current.setLength(0);
+                    quoteDepth = 0;
+                    charsSinceQuoteOpen = 0;
+                    continue;
+                }
+            }
+
+            // Only double-quote family. Do not treat ' / ’ as quotes — they are Turkish
+            // apostrophes (Arslan'ın) and Gmail '' pairs already appear as WordWithSymbol noise.
+            if (c == '"' || c == '“' || c == '”' || c == '«' || c == '»'
+                    || c == '\u201C' || c == '\u201D') {
                 // Toggle-style depth for straight quotes; directional quotes open/close.
-                if (c == '“' || c == '«') {
+                if (c == '“' || c == '«' || c == '\u201C') {
                     quoteDepth++;
-                } else if (c == '”' || c == '»') {
+                    charsSinceQuoteOpen = 0;
+                } else if (c == '”' || c == '»' || c == '\u201D') {
                     quoteDepth = Math.max(0, quoteDepth - 1);
+                    if (quoteDepth == 0) {
+                        charsSinceQuoteOpen = 0;
+                    }
                 } else {
-                    quoteDepth = quoteDepth == 0 ? 1 : 0;
+                    // Straight "
+                    if (quoteDepth == 0) {
+                        quoteDepth = 1;
+                        charsSinceQuoteOpen = 0;
+                    } else {
+                        quoteDepth = 0;
+                        charsSinceQuoteOpen = 0;
+                    }
                 }
                 continue;
             }
             if (quoteDepth > 0) {
-                continue; // never split inside quotes
+                charsSinceQuoteOpen++;
+                // Escape sticky quotes after a long run without close (broken paste).
+                if (charsSinceQuoteOpen > 280) {
+                    quoteDepth = 0;
+                    charsSinceQuoteOpen = 0;
+                } else {
+                    continue; // never split inside real quotes
+                }
             }
             if (c == '!' || c == '?' || c == '…') {
                 // Also suppress split when ?/! is immediately followed by closing quote.
@@ -1608,9 +2654,13 @@ public class ZemberekSuggest {
                 }
                 result.add(current.toString());
                 current.setLength(0);
+                quoteDepth = 0;
+                charsSinceQuoteOpen = 0;
             } else if (c == '.' && isSentenceFinalPeriod(text, i)) {
                 result.add(current.toString());
                 current.setLength(0);
+                quoteDepth = 0;
+                charsSinceQuoteOpen = 0;
             }
         }
         if (current.length() > 0) {
@@ -1656,10 +2706,50 @@ public class ZemberekSuggest {
             return Character.isLetter(after) && Character.isUpperCase(after)
                     || after == '"' || after == '“' || after == '«';
         }
+        // "vb. şeyler", "bkz. madde": an abbreviation period before a lowercase word continues
+        // the sentence (otherwise the next sentence would be capitalized: vb. Şeyler).
+        if (Character.isLetter(prev) && Character.isLetter(after) && Character.isLowerCase(after)) {
+            int begin = index;
+            while (begin > 0 && Character.isLetter(text.charAt(begin - 1))) {
+                begin--;
+            }
+            if (TurkishRuleLayer.isAbbreviation(text.substring(begin, index))) {
+                return false;
+            }
+        }
+        // host.tld — only when the letter follows the dot with no whitespace (gmail.com).
+        if (Character.isLetter(prev) && Character.isLetter(next)) {
+            String tldProbe = readAsciiWord(text, index + 1);
+            if (tldProbe != null && DOMAIN_TLDS.contains(tldProbe.toLowerCase(TR))) {
+                return false;
+            }
+            // Bare host.tld-style join without space is not a sentence boundary.
+            if (tldProbe != null && tldProbe.length() <= 4 && tldProbe.equals(tldProbe.toLowerCase(TR))) {
+                return false;
+            }
+        }
         if (isClosingQuoteChar(after)) {
             return false;
         }
         return true;
+    }
+
+    private static String readAsciiWord(String text, int from) {
+        if (from < 0 || from >= text.length()) {
+            return null;
+        }
+        int i = from;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '-') {
+                break;
+            }
+            i++;
+        }
+        if (i == from) {
+            return null;
+        }
+        return text.substring(from, i);
     }
 
     private static String polishSentence(String sentence, TurkishMorphology morphology) {
@@ -1686,6 +2776,9 @@ public class ZemberekSuggest {
             words.add(token.getText());
             types.add(token.getType());
         }
+
+        splitAdditivePersonalPronouns(words, types, morphology);
+        preferContrastClauseSemicolons(words, morphology);
 
         // elon.io punctuation conventions.
         insertMissingClauseCommas(words, types, morphology);
@@ -1714,16 +2807,33 @@ public class ZemberekSuggest {
             Token.Type prevType = i > 0 ? types.get(i - 1) : null;
             String prevWord = i > 0 ? words.get(i - 1) : null;
 
-            boolean ambiguousQuote = "\"".equals(word) || "'".equals(word);
-            boolean openQ = isOpeningQuoteOnly(word) || (ambiguousQuote && quoteDepth == 0);
-            boolean closeQ = isClosingQuoteOnly(word) || (ambiguousQuote && quoteDepth > 0);
+            boolean ambiguousQuote = isAmbiguousQuoteToken(word);
+            // Doubled-apostrophe tokens are both open and close marks (toggle by depth).
+            boolean doubledAposQuote = "''".equals(word) || "’’".equals(word) || "‘‘".equals(word);
+            boolean openQ = (isOpeningQuoteOnly(word) && !doubledAposQuote)
+                    || (doubledAposQuote && quoteDepth == 0)
+                    || (ambiguousQuote && quoteDepth == 0);
+            boolean closeQ = (isClosingQuoteOnly(word) && !doubledAposQuote)
+                    || (doubledAposQuote && quoteDepth > 0)
+                    || (ambiguousQuote && quoteDepth > 0);
 
-            if (type == Token.Type.Word || type == Token.Type.WordWithSymbol
+            if (isProtectPlaceholder(word)) {
+                sentenceStart = false;
+            } else if (isDomainishToken(word)) {
+                sentenceStart = false;
+            } else if (type == Token.Type.Word || type == Token.Type.WordWithSymbol
                     || type == Token.Type.WordAlphanumerical) {
                 next = adjustWordCase(word, sentenceStart, morphology);
                 sentenceStart = false;
             } else if (type == Token.Type.Number || type == Token.Type.Time
-                    || type == Token.Type.Date || type == Token.Type.PercentNumeral) {
+                    || type == Token.Type.Date || type == Token.Type.PercentNumeral
+                    || type == Token.Type.URL || type == Token.Type.Email) {
+                sentenceStart = false;
+            } else if (type == Token.Type.Abbreviation) {
+                // "vb. şeyler" is one token "vb." — it is the sentence's first word, not its end.
+                if (sentenceStart && Character.isLowerCase(word.charAt(0))) {
+                    next = word.substring(0, 1).toUpperCase(TR) + word.substring(1);
+                }
                 sentenceStart = false;
             } else if (word.trim().isEmpty()) {
                 continue;
@@ -1751,10 +2861,84 @@ public class ZemberekSuggest {
 
         String polished = out.toString().trim();
         polished = applyTurkishNumberSeparators(polished);
+        // Şöyle dedi: "Geliyorum." already ends inside the quote; no second period after it.
+        if (last != '.' && last != '!' && last != '?' && last != '…' && endsWithTerminatedQuote(polished)) {
+            terminal = 0;
+        }
         if (terminal != 0) {
             polished = polished + terminal;
         }
         return polished;
+    }
+
+    private static boolean endsWithTerminatedQuote(String text) {
+        int n = text.length();
+        if (n < 2 || !isClosingQuoteChar(text.charAt(n - 1))) {
+            return false;
+        }
+        char before = text.charAt(n - 2);
+        return before == '.' || before == '!' || before == '?' || before == '…';
+    }
+
+    private static Set<String> finitePersonsForWord(String word, TurkishMorphology morphology) {
+        // Prefer gel+Narr+A3pl+Past over the nominal "those who came" + copula reading.
+        return TurkishRuleLayer.finitePersons(word, morphology);
+    }
+
+    private static void splitAdditivePersonalPronouns(
+            List<String> words, List<Token.Type> types, TurkishMorphology morphology
+    ) {
+        for (int i = 0; i + 1 < words.size(); i++) {
+            String word = words.get(i);
+            String person;
+            switch (word.toLowerCase(TR)) {
+                case "bende": person = "A1sg"; break;
+                case "sende": person = "A2sg"; break;
+                case "bizde": person = "A1pl"; break;
+                case "sizde": person = "A2pl"; break;
+                default: continue;
+            }
+            Set<String> nextPersons = finitePersonsForWord(words.get(i + 1), morphology);
+            if (nextPersons.size() == 1 && nextPersons.contains(person)) {
+                words.set(i, word.substring(0, word.length() - 2));
+                words.add(i + 1, "de");
+                types.add(i + 1, Token.Type.Word);
+                i++;
+            }
+        }
+    }
+
+    private static void preferContrastClauseSemicolons(
+            List<String> words, TurkishMorphology morphology
+    ) {
+        for (int i = 1; i + 1 < words.size(); i++) {
+            if (!",".equals(words.get(i))) {
+                continue;
+            }
+            String marker = words.get(i + 1).toLowerCase(TR);
+            boolean contrast = "hâlbuki".equals(marker) || "halbuki".equals(marker)
+                    || ("iyi".equals(marker) && i + 2 < words.size()
+                    && "ki".equals(words.get(i + 2).toLowerCase(TR)));
+            if (contrast && hasNearbyFinitePredicate(words, i - 1, -1, morphology)
+                    && hasNearbyFinitePredicate(words, i + 1, 1, morphology)) {
+                words.set(i, ";");
+            }
+        }
+    }
+
+    private static boolean hasNearbyFinitePredicate(
+            List<String> words, int start, int step, TurkishMorphology morphology
+    ) {
+        for (int i = start; i >= 0 && i < words.size(); i += step) {
+            String word = words.get(i);
+            if (",".equals(word) || isSentenceBoundaryPunct(word) || isAnyQuoteToken(word)) {
+                return false;
+            }
+            if (!finitePersonsForWord(word, morphology).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasFreeQuestionParticleOutsideQuotes(
@@ -1764,12 +2948,15 @@ public class ZemberekSuggest {
         int quoteDepth = 0;
         for (int i = 0; i < words.size(); i++) {
             String w = words.get(i);
-            boolean ambiguous = "\"".equals(w) || "'".equals(w);
-            if (isOpeningQuoteOnly(w) || (ambiguous && quoteDepth == 0)) {
+            boolean ambiguous = isAmbiguousQuoteToken(w);
+            boolean doubled = "''".equals(w) || "’’".equals(w) || "‘‘".equals(w);
+            if ((isOpeningQuoteOnly(w) && !doubled) || (doubled && quoteDepth == 0)
+                    || (ambiguous && quoteDepth == 0)) {
                 quoteDepth++;
                 continue;
             }
-            if (isClosingQuoteOnly(w) || (ambiguous && quoteDepth > 0)) {
+            if ((isClosingQuoteOnly(w) && !doubled) || (doubled && quoteDepth > 0)
+                    || (ambiguous && quoteDepth > 0)) {
                 quoteDepth = Math.max(0, quoteDepth - 1);
                 continue;
             }
@@ -1779,9 +2966,108 @@ public class ZemberekSuggest {
             Token.Type type = types.get(i);
             if (type == Token.Type.Word || type == Token.Type.WordWithSymbol) {
                 if (QUESTION_PARTICLE_SET.contains(w.toLowerCase(TR))) {
+                    // "gitsem mi ... diye düşünüyordu" is a statement, not a ? sentence.
+                    if (isQuestionParticleInDiyeClause(words, types, i)) {
+                        continue;
+                    }
+                    // Correlative "mi ... yoksa / mi ... mi" inside a statement clause.
+                    if (isCorrelativeMiYoksa(words, types, i)) {
+                        continue;
+                    }
+                    // Particle immediately followed by reporting continuer after a quote close
+                    // is still an indirect/quoted question, not the outer sentence mood.
+                    if (isParticleBeforeReportingContinuer(words, types, i)) {
+                        continue;
+                    }
                     return true;
                 }
             }
+        }
+        return false;
+    }
+
+    /**
+     * True when a free question particle is subordinated by a nearby "diye/diyerek/..."
+     * continuer before the sentence ends (indirect question / self-talk).
+     */
+    private static boolean isQuestionParticleInDiyeClause(
+            List<String> words,
+            List<Token.Type> types,
+            int particleIndex
+    ) {
+        int limit = Math.min(words.size(), particleIndex + 12);
+        for (int j = particleIndex + 1; j < limit; j++) {
+            if (!isWordishType(types.get(j))) {
+                // stop at strong punctuation inside the window
+                String t = words.get(j);
+                if (".".equals(t) || "!".equals(t) || "?".equals(t) || ";".equals(t) || ":".equals(t)) {
+                    break;
+                }
+                continue;
+            }
+            String lw = words.get(j).toLowerCase(TR);
+            if (lw.startsWith("diye") || "demek".equals(lw) || "dedi".equals(lw)
+                    || "diyordu".equals(lw) || "düşünüyordu".equals(lw) || "dusunuyordu".equals(lw)
+                    || "düşünüyor".equals(lw) || "sordu".equals(lw) || "sormuş".equals(lw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** "yüzünden mi yoksa ..." / "gitsem mi yoksa ..." correlative choice inside a statement. */
+    private static boolean isCorrelativeMiYoksa(
+            List<String> words,
+            List<Token.Type> types,
+            int particleIndex
+    ) {
+        int limit = Math.min(words.size(), particleIndex + 8);
+        for (int j = particleIndex + 1; j < limit; j++) {
+            if (!isWordishType(types.get(j))) {
+                String t = words.get(j);
+                if (".".equals(t) || "!".equals(t) || "?".equals(t)) {
+                    break;
+                }
+                continue;
+            }
+            String lw = words.get(j).toLowerCase(TR);
+            if ("yoksa".equals(lw) || "veya".equals(lw) || "yahut".equals(lw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * "... misin?" dedi / ... mi?'' diye — particle belongs to quoted speech + reporting verb.
+     */
+    private static boolean isParticleBeforeReportingContinuer(
+            List<String> words,
+            List<Token.Type> types,
+            int particleIndex
+    ) {
+        int limit = Math.min(words.size(), particleIndex + 6);
+        boolean sawCloseQuoteOrQ = false;
+        for (int j = particleIndex + 1; j < limit; j++) {
+            String t = words.get(j);
+            if ("?".equals(t) || "!".equals(t) || isAnyQuoteToken(t)) {
+                sawCloseQuoteOrQ = true;
+                continue;
+            }
+            if (!isWordishType(types.get(j))) {
+                if (".".equals(t) || ";".equals(t) || ":".equals(t)) {
+                    break;
+                }
+                continue;
+            }
+            if (isQuoteReportingContinuer(t)) {
+                return true;
+            }
+            // Once we hit a content word without a reporting continuer, stop.
+            if (sawCloseQuoteOrQ) {
+                return isQuoteReportingContinuer(t);
+            }
+            break;
         }
         return false;
     }
@@ -1798,7 +3084,8 @@ public class ZemberekSuggest {
         if (i >= words.size() || !isWordishType(types.get(i))) {
             return;
         }
-        if (!DISCOURSE_OPENER_COMMA.contains(words.get(i).toLowerCase(TR))) {
+        String opener = words.get(i).toLowerCase(TR);
+        if (!DISCOURSE_OPENER_COMMA.contains(opener)) {
             return;
         }
         int next = nextNonSpaceIndex(words, i + 1);
@@ -1806,6 +3093,12 @@ public class ZemberekSuggest {
             return;
         }
         if (",".equals(words.get(next)) || isPunctuationText(words.get(next))) {
+            return;
+        }
+        // Fixed phrases: "tabii ki", "yani ki" must not become "Tabii, ki".
+        String nextLower = words.get(next).toLowerCase(TR);
+        if (("tabii".equals(opener) || "tabi".equals(opener) || "yani".equals(opener))
+                && "ki".equals(nextLower)) {
             return;
         }
         words.add(i + 1, ",");
@@ -1962,16 +3255,35 @@ public class ZemberekSuggest {
     }
 
     private static boolean isOpeningQuoteOnly(String t) {
-        return "“".equals(t) || "«".equals(t) || "‘".equals(t);
+        if (t == null || t.isEmpty()) {
+            return false;
+        }
+        // Gmail / Word often use doubled apostrophes as dialogue quotes: ''...''
+        return "“".equals(t) || "«".equals(t) || "‘".equals(t)
+                || "''".equals(t) || "‘‘".equals(t) || "‛‛".equals(t)
+                || "``".equals(t);
     }
 
     private static boolean isClosingQuoteOnly(String t) {
-        return "”".equals(t) || "»".equals(t) || "’".equals(t);
+        if (t == null || t.isEmpty()) {
+            return false;
+        }
+        return "”".equals(t) || "»".equals(t) || "’".equals(t)
+                || "''".equals(t) || "’’".equals(t) || "‛‛".equals(t)
+                || "''".equals(t);
     }
 
     private static boolean isOpeningWrapper(String t) {
         return isOpeningQuoteOnly(t) || "\"".equals(t) || "'".equals(t)
                 || "(".equals(t) || "[".equals(t) || "{".equals(t);
+    }
+
+    private static boolean isAmbiguousQuoteToken(String t) {
+        return "\"".equals(t) || "'".equals(t);
+    }
+
+    private static boolean isAnyQuoteToken(String t) {
+        return isOpeningQuoteOnly(t) || isClosingQuoteOnly(t) || isAmbiguousQuoteToken(t);
     }
 
     private static boolean isClosingQuoteChar(char c) {
@@ -2443,44 +3755,31 @@ public class ZemberekSuggest {
             return word;
         }
 
-        boolean proper = isLikelyProperSurface(word, morphology);
         if (sentenceStart) {
-            if (proper) {
-                return capitalizeKeepingApostrophe(word);
-            }
             return capitalizeKeepingApostrophe(word);
         }
 
-        // Mid-sentence: lowercase non-proper title-case words (Biz -> biz).
-        if (!proper && Character.isUpperCase(word.charAt(0)) && shouldLowercaseMidSentence(word, morphology)) {
+        // Mid-sentence: only demote safe function words (Biz->biz). Keep surnames
+        // and content Title-case (Araz, Candan, Fesli) even when Zemberek also has
+        // a regular homograph analysis.
+        if (Character.isUpperCase(word.charAt(0)) && shouldLowercaseMidSentence(word, morphology)) {
             return word.toLowerCase(TR);
         }
         return word;
     }
 
     private static boolean shouldLowercaseMidSentence(String word, TurkishMorphology morphology) {
+        if (word == null || word.isEmpty()) {
+            return false;
+        }
         if (isLikelyProperSurface(word, morphology)) {
             return false;
         }
-        // Title-case single-word tokens that are regular words.
-        WordAnalysis analysis = morphology.analyze(word);
-        boolean any = false;
-        for (SingleAnalysis single : analysis) {
-            if (single.isUnknown()) {
-                continue;
-            }
-            any = true;
-            SecondaryPos spos = single.getDictionaryItem().secondaryPos;
-            if (spos == SecondaryPos.ProperNoun || spos == SecondaryPos.Abbreviation) {
-                // Ambiguous with proper: still lowercase if a regular analysis exists.
-                continue;
-            }
+        String lower = word.toLowerCase(TR);
+        if (MID_SENTENCE_CASE_DEMOTE.contains(lower) || QUESTION_PARTICLE_SET.contains(lower)) {
             return true;
         }
-        if (!any) {
-            return !hasApostrophe(word);
-        }
-        // Only proper analyses: keep capital.
+        // Do not demote ordinary content words / unknown names mid-sentence.
         return false;
     }
 
@@ -2560,11 +3859,13 @@ public class ZemberekSuggest {
         if (original.isEmpty() || candidate.isEmpty()) {
             return candidate;
         }
-        if (original.equals(original.toUpperCase(TR))) {
+        // Multi-word lexicon targets: capitalize only the first letter when source was title-case.
+        if (original.equals(original.toUpperCase(TR)) && original.indexOf(' ') < 0 && candidate.indexOf(' ') < 0) {
             return candidate.toUpperCase(TR);
         }
         if (Character.isUpperCase(original.charAt(0))) {
-            return candidate.substring(0, 1).toUpperCase(TR) + candidate.substring(1);
+            // "Herşey" -> "Her şey"; keep Turkish İ/i casing.
+            return capitalizeKeepingApostrophe(candidate);
         }
         return candidate;
     }

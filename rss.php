@@ -5,7 +5,7 @@ require_once __DIR__ . '/includes/functions.php';
 
 // Determine last post time for caching
 try {
-    $lmStmt = $pdo->query("SELECT MAX(created_at) AS lm, COUNT(*) as c FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL");
+    $lmStmt = $pdo->query("SELECT MAX(created_at) AS lm, COUNT(*) as c FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= UTC_TIMESTAMP())");
     $lmRow = $lmStmt->fetch(PDO::FETCH_ASSOC);
     $lastModified = $lmRow && $lmRow['lm'] ? gmdate('D, d M Y H:i:s', strtotime($lmRow['lm'])) . ' GMT' : gmdate('D, d M Y H:i:s') . ' GMT';
     $etagBase = ($lmRow['lm'] ?? '') . '|' . ($lmRow['c'] ?? '0');
@@ -53,7 +53,7 @@ echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
   <ttl>1</ttl>
 <?php
 try {
-    $stmt = $pdo->prepare("SELECT p.id, p.content, p.created_at, u.username FROM posts p JOIN users u ON p.user_id = u.id WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL
+    $stmt = $pdo->prepare("SELECT p.id, p.content, p.created_at, u.username FROM posts p JOIN users u ON p.user_id = u.id WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND u.deleted_at IS NULL AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP())
               AND (u.is_approved = 1
               OR (u.role = 'rookie' AND (
                         SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = u.id AND p2.parent_id IS NULL AND p2.deleted_at IS NULL AND p2.id <= p.id
@@ -75,7 +75,7 @@ try {
         $link = htmlspecialchars($link, ENT_QUOTES, 'UTF-8');
         $guid = $link;
         $pubDate = date(DATE_RSS, strtotime($row['created_at']));
-        $content_html = render_rich_text($row['content']);
+        $content_html = render_rich_text($row['content'], content_mention_resolution('post', $row['id'], $row['content']));
         preg_match_all('/#([\p{L}0-9_\-]+)/u', $row['content'], $tagMatches);
         $tags = array_map(function($t){ return mb_strtolower($t, 'UTF-8'); }, $tagMatches[1] ?? []);
         echo "  <item>\n";

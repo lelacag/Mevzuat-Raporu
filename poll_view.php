@@ -97,9 +97,8 @@ $show_stats = !empty($_GET['stats']);
                 if ($can_view_stats) {
                     $stats = get_poll_stats($poll['id']);
                     $winner = null;
-                    $runner_up = null;
                     $decision_strength = 'Henüz oy yok';
-                    if (!empty($stats['options'])) {
+                    if ($stats['total_votes'] > 0 && !empty($stats['options'])) {
                         $sorted = $stats['options'];
                         usort($sorted, function($a, $b) {
                             if ($a['votes_count'] !== $b['votes_count']) {
@@ -108,58 +107,55 @@ $show_stats = !empty($_GET['stats']);
                             return $b['percent'] <=> $a['percent'];
                         });
                         $winner = $sorted[0];
-                        $runner_up = $sorted[1] ?? null;
-                        if ($stats['total_votes'] > 0) {
-                            if ($winner['percent'] >= 70) {
-                                $decision_strength = 'Kesin';
-                            } elseif ($winner['percent'] >= 55) {
-                                $decision_strength = 'Orta';
-                            } elseif ($winner['percent'] >= 45) {
-                                $decision_strength = 'Yakın';
-                            } else {
-                                $decision_strength = 'Çok yakın';
-                            }
-                            if ($winner['percent'] < 50) {
-                                $decision_strength = 'Dağıtılmış';
-                            }
+                        if ($winner['percent'] >= 70) {
+                            $decision_strength = 'Kesin';
+                        } elseif ($winner['percent'] >= 55) {
+                            $decision_strength = 'Orta';
+                        } elseif ($winner['percent'] >= 50) {
+                            $decision_strength = 'Yakın';
+                        } else {
+                            $decision_strength = 'Dağıtılmış';
                         }
                     }
                     ?>
-                    <div class="poll-stats-panel card-box padded">
+                    <div class="poll-stats-panel">
                         <div class="poll-stats-header">
                             <div>
                                 <h3 class="poll-stats-title">Anket İstatistikleri</h3>
-                                <div class="muted small">Toplam oy: <strong><?= intval($stats['total_votes']) ?></strong></div>
-                                <div class="muted small">Cevap oranı: <strong>
-                                    <?= !is_null($stats['response_rate']) ? htmlspecialchars(number_format((float)$stats['response_rate'], 1)) . '%</strong> (' . intval($stats['total_votes']) . ' / ' . intval($stats['group_member_count']) . ')' : 'Hesaplanamıyor</strong>' ?>
-                                </div>
-                                <div class="muted small">Karar gücü: <strong><?= htmlspecialchars($decision_strength) ?></strong></div>
-                                <?php if ($winner): ?>
-                                    <div class="muted small poll-stats-leader">Önde gidiyor: <strong><?= htmlspecialchars($winner['text']) ?></strong> (%<?= htmlspecialchars(number_format((float)$winner['percent'], 1)) ?>)</div>
-                                <?php endif; ?>
+                                <div class="muted small">Bu sayfada yalnızca bu ankete ait özet ve dağılım gösterilir.</div>
                             </div>
                             <div class="poll-stats-header-right">
-                                <a href="<?= htmlspecialchars($seo_url, ENT_QUOTES, 'UTF-8') ?>" class="btn-small">Ankete Dön</a>
+                                <a href="<?= htmlspecialchars($seo_url, ENT_QUOTES, 'UTF-8') ?>" class="btn-small poll-test-management-btn">↩️ Ankete Dön</a>
                             </div>
                         </div>
-                        <div class="poll-stats-summary-card">
-                                <div class="poll-stats-summary-title">Özet</div>
-                                <div class="muted small">Toplam seçenek: <strong><?= count($stats['options']) ?></strong></div>
-                                <?php if (!empty($stats['group_member_count'])): ?>
-                                    <div class="muted small">Grup üyesi: <strong><?= intval($stats['group_member_count']) ?></strong></div>
-                                <?php else: ?>
-                                    <div class="muted small">Yetkili üyeler: <strong>bilinmiyor</strong></div>
-                                <?php endif; ?>
+                        <div class="poll-stats-summary">
+                            <div class="poll-stats-summary-grid">
+                                <div class="poll-stats-summary-card">
+                                    <div class="muted small">Toplam oy</div>
+                                    <div class="poll-stats-card-value"><?= intval($stats['total_votes']) ?></div>
+                                </div>
+                                <div class="poll-stats-summary-card">
+                                    <div class="muted small">Seçenek sayısı</div>
+                                    <div class="poll-stats-card-value"><?= count($stats['options']) ?></div>
+                                </div>
+                                <div class="poll-stats-summary-card">
+                                    <div class="muted small">Karar gücü</div>
+                                    <div class="poll-stats-card-value"><?= htmlspecialchars($decision_strength) ?></div>
+                                </div>
                             </div>
                         </div>
 
                         <div class="poll-stats-distribution">
-                            <div class="poll-stats-row poll-stats-row-title">Oy dağılımı</div>
+                            <h4 class="poll-stats-row-title"><?= htmlspecialchars($poll['title']) ?></h4>
+                            <p class="muted small">Oy dağılımı</p>
                             <style nonce="<?= htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8') ?>">
                             <?php foreach ($stats['options'] as $i => $opt): ?>
                             .poll-stats-fill-<?= (int)$i ?> { width: <?= min(100, max(0, (float)$opt['percent'])) ?>%; }
                             <?php endforeach; ?>
                             </style>
+                            <?php if ($stats['total_votes'] === 0): ?>
+                                <p class="muted small">Bu ankete henüz oy verilmedi.</p>
+                            <?php endif; ?>
                             <?php foreach ($stats['options'] as $i => $opt): ?>
                                 <div class="poll-stats-row">
                                     <div class="poll-stats-row-head">
@@ -173,21 +169,21 @@ $show_stats = !empty($_GET['stats']);
                             <?php endforeach; ?>
                         </div>
 
-                        <div class="poll-stats-participation">
-                            <div class="poll-stats-block-title">Katılım</div>
-                            <div class="muted small">Oy veren: <strong><?= intval($stats['total_votes']) ?></strong></div>
-                            <?php if (!is_null($stats['group_member_count'])): ?>
+                        <?php if ($stats['group_member_count'] !== null): ?>
+                            <div class="poll-stats-participation">
+                                <div class="poll-stats-block-title">Katılım</div>
+                                <div class="muted small">Oy veren: <strong><?= intval($stats['total_votes']) ?></strong></div>
                                 <div class="muted small">Grup üyesi: <strong><?= intval($stats['group_member_count']) ?></strong></div>
-                            <?php endif; ?>
-                            <?php if (!is_null($stats['response_rate'])): ?>
-                                <div class="muted small">Cevap oranı: <strong><?= htmlspecialchars(number_format((float)$stats['response_rate'], 1)) ?>%</strong></div>
-                            <?php endif; ?>
-                        </div>
+                                <?php if (!is_null($stats['response_rate'])): ?>
+                                    <div class="muted small">Cevap oranı: <strong><?= htmlspecialchars(number_format((float)$stats['response_rate'], 1)) ?>%</strong></div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
 
                         <?php if ($winner): ?>
                             <div class="poll-stats-insight">
-                                <div class="poll-stats-block-title">Öğrenim</div>
-                                <div class="muted small">En yüksek oyu alan seçenek: <strong><?= htmlspecialchars($winner['text']) ?></strong>. <?= $winner['percent'] >= 50 ? 'Bu sonuç, anketin şu anda net bir favoriye sahip olduğunu gösteriyor.' : 'Bu sonuç, oyların dağıldığını gösteriyor.' ?></div>
+                                <div class="poll-stats-block-title">Sonuç özeti</div>
+                                <div class="muted small">En yüksek oyu alan seçenek: <strong><?= htmlspecialchars($winner['text']) ?></strong> (%<?= htmlspecialchars(number_format((float)$winner['percent'], 1)) ?>). <?= $winner['percent'] > 50 ? 'Bu sonuç, anketin şu anda net bir favoriye sahip olduğunu gösteriyor.' : 'Bu sonuç, oyların dağıldığını gösteriyor.' ?></div>
                             </div>
                         <?php endif; ?>
                     </div>

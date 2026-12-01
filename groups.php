@@ -122,6 +122,7 @@ if ($user_id) {
                 <!-- Header with name and button -->
                 <div class="group-card-header">
                     <div class="group-card-title">
+                        <?= render_group_avatar($group, 40, 'group-avatar group-card-avatar', true) ?>
                         <a href="<?= group_url($group['slug']) ?>" class="group-link"><?= htmlspecialchars($group['name']) ?></a>
                         <?php if ($group_is_new): ?>
                             <span class="badge badge-primary" style="margin-left:10px;">Yeni</span>
@@ -190,6 +191,7 @@ if ($user_id) {
             <article class="group-card<?= $group_is_new ? ' group-card-new' : '' ?>">
                 <div class="group-card-header">
                     <div class="group-card-title">
+                        <?= render_group_avatar($group, 40, 'group-avatar group-card-avatar', true) ?>
                         <a href="<?= group_url($group['slug']) ?>" class="group-link"><?= htmlspecialchars($group['name']) ?></a>
                         <?php if ($group_is_new): ?>
                             <span class="badge badge-primary" style="margin-left:10px;">Yeni</span>

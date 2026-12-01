@@ -239,6 +239,7 @@ if (!function_exists('approve_post_review')) {
 function approve_post_review($post_id, $admin_id, $words_to_approve = []) {
     query("UPDATE posts SET review_status = 'approved' WHERE id = ?", [$post_id]);
     foreach ($words_to_approve as $word) { approve_word($word, $admin_id); }
+    notify_thread_reply($post_id);
     return true;
 }
 }

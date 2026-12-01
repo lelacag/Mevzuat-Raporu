@@ -101,6 +101,15 @@ require_once __DIR__ . '/_nav.php';
                     </div>
                 </div>
                 <div class="admin-actions">
+                    <?php if (!$user['email_verified']): ?>
+                        <form method="POST" action="<?= BASE_PATH ?>/api/admin_resend_verification.php" class="form-inline">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                            <input type="hidden" name="user_id" value="<?= $user['id'] ?>">
+                            <button type="submit" class="btn-compact btn-primary">
+                                E-posta Doğrulama Hatırlatması Gönder
+                            </button>
+                        </form>
+                    <?php endif; ?>
                     <form method="POST" action="<?= BASE_PATH ?>/api/admin_approve_user.php" class="form-inline">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                         <input type="hidden" name="user_id" value="<?= $user['id'] ?>">

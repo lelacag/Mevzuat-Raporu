@@ -6,9 +6,9 @@
 
 // Generate random codes for CAPTCHA (increased entropy)
 function generate_captcha_words() {
-    // Generate 4 random short codes (6 characters) using [a-z]
+    // Generate 4 random short codes (6 characters), excluding q, w and x
     $words = [];
-    $chars = 'abcdefghijklmnopqrstuvwxyz';
+    $chars = 'abcdefghijklmnoprstuvyz';
     for ($i = 0; $i < 4; $i++) {
         $code = '';
         for ($j = 0; $j < 6; $j++) {
@@ -18,6 +18,48 @@ function generate_captcha_words() {
     }
     shuffle($words);
     return $words;
+}
+
+function get_active_captcha_data($token) {
+    if (!is_string($token) || !preg_match('/\A[a-f0-9]{32}\z/', $token)) {
+        return false;
+    }
+    $data = $_SESSION['captcha_data'] ?? null;
+    if (!is_array($data) || ($data['token'] ?? null) !== $token) {
+        $data = load_captcha_from_store($token);
+    }
+    if (!is_array($data) || ($data['token'] ?? null) !== $token
+        || !isset($data['time']) || !is_numeric($data['time'])
+        || time() - (int)$data['time'] > CAPTCHA_STORE_TTL) {
+        return false;
+    }
+    return $data;
+}
+
+function captcha_audio_engine() {
+    return [
+        'language' => ($_SESSION['lang'] ?? 'tr') === 'en' ? 'en' : 'tr',
+        'executable' => '/usr/bin/espeak-ng',
+    ];
+}
+
+function captcha_audio_available($engine) {
+    return function_exists('proc_open') && is_executable($engine['executable']);
+}
+
+function captcha_audio_spoken_text($answer, $language) {
+    $letters = str_split($answer);
+    if ($language === 'tr') {
+        $names = [
+            'a' => 'a', 'b' => 'be', 'c' => 'ce', 'd' => 'de', 'e' => 'e',
+            'f' => 'fe', 'g' => 'ge', 'h' => 'he', 'i' => 'i', 'j' => 'je',
+            'k' => 'ke', 'l' => 'le', 'm' => 'me', 'n' => 'ne', 'o' => 'o',
+            'p' => 'pe', 'q' => 'ku', 'r' => 're', 's' => 'se', 't' => 'te',
+            'u' => 'u', 'v' => 've', 'w' => 'duble ve', 'x' => 'iks', 'y' => 'ye', 'z' => 'ze',
+        ];
+        $letters = array_map(fn($letter) => $names[$letter], $letters);
+    }
+    return implode($language === 'tr' ? '; ' : ', ', $letters) . ".\n";
 }
 
 // Initialize CAPTCHA in session
@@ -249,7 +291,7 @@ function get_captcha_input_from_post() {
 }
 
 // Render CAPTCHA HTML
-function render_captcha() {
+function render_captcha(?string $error = null) {
     global $lang;
     
     // Ensure captcha CSS is loaded (cache-busted using filemtime)
@@ -290,22 +332,36 @@ function render_captcha() {
     $words = $data['words'] ?? [];
     $correct_index = $data['correct_index'] ?? 0;
     
-    $instruction = $lang['captcha_instruction'] ?? '<strong>YEŞİL</strong> renkteki kelimeyi yazın:';
-    // UX tweak: shorter placeholder with capitalized words per request
-    $placeholder = $lang['captcha_placeholder'] ?? 'Yeşil Kelimeyi Buraya Yazın';
+    $instruction = ($_SESSION['accessibility_monochrome'] ?? false) === true
+        ? ($lang['captcha_instruction_monochrome'] ?? 'Altı çizili kodu yazın veya sesli kodu dinleyin:')
+        : ($lang['captcha_instruction'] ?? 'Altı çizili <strong>yeşil</strong> kodu yazın veya sesli kodu dinleyin:');
+    $placeholder = $lang['captcha_placeholder'] ?? 'Kodu buraya yazın';
     
     echo '<div class="captcha-container">';
     echo '<div class="captcha-inner">';
-    echo '<p class="captcha-instruction">' . $instruction . '</p>'; 
+    echo '<label for="captcha" class="captcha-instruction">' . $instruction . '</label>';
 
     // Render CAPTCHA as an image (green word is rendered inside the image). No correct word is exposed in HTML.
     // generate image via the standard script path (profile.php will forward if needed)
     $img_url = BASE_PATH . '/captcha_image.php?token=' . urlencode($token);
-    echo '<div class="captcha-image-wrap"><img src="' . htmlspecialchars($img_url, ENT_QUOTES, 'UTF-8') . '" alt="CAPTCHA image"></div>';
+    echo '<div class="captcha-image-wrap"><img src="' . htmlspecialchars($img_url, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars($lang['captcha_image_alt'] ?? 'Altı çizili kodu içeren güvenlik resmi', ENT_QUOTES, 'UTF-8') . '"></div>';
+    if (captcha_audio_available(captcha_audio_engine())) {
+        $audio_url = BASE_PATH . '/captcha_audio.php?token=' . urlencode($token);
+        $audio_label = $lang['captcha_audio_label'] ?? 'Sesli güvenlik kodu';
+        echo '<audio controls preload="none" aria-label="' . htmlspecialchars($audio_label, ENT_QUOTES, 'UTF-8') . '" src="' . htmlspecialchars($audio_url, ENT_QUOTES, 'UTF-8') . '">';
+        echo htmlspecialchars($audio_label, ENT_QUOTES, 'UTF-8') . ': <a href="' . htmlspecialchars($audio_url, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($audio_label, ENT_QUOTES, 'UTF-8') . '</a></audio>';
+        echo '<a class="captcha-audio-link" href="' . htmlspecialchars($audio_url, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($lang['captcha_audio_link'] ?? 'Sesli kodu ayrı aç', ENT_QUOTES, 'UTF-8') . '</a>';
+    } else {
+        error_log('[CAPTCHA] Offline audio engine is unavailable');
+        echo '<p class="text-danger">' . htmlspecialchars($lang['captcha_audio_unavailable'] ?? 'Sesli doğrulama şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.', ENT_QUOTES, 'UTF-8') . '</p>';
+    }
     // Simple refresh link (no JS required) — reloads the form to get a new CAPTCHA
     echo '<a href="' . full_url(invite_url()) . '#captcha" class="captcha-refresh">Yenile CAPTCHA</a>';
 
-    echo '<input type="text" name="captcha" class="captcha-input" placeholder="' . htmlspecialchars($placeholder) . '" required autocomplete="off">';
+    echo '<input type="text" id="captcha" name="captcha" class="captcha-input" placeholder="' . htmlspecialchars($placeholder, ENT_QUOTES, 'UTF-8') . '" required autocomplete="off" aria-invalid="' . ($error !== null ? 'true' : 'false') . '"' . ($error !== null ? ' aria-describedby="captcha-error"' : '') . '>';
+    if ($error !== null) {
+        echo '<p id="captcha-error" class="field-error">' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</p>';
+    }
     echo '<input type="hidden" name="captcha_token" value="' . htmlspecialchars($token) . '">';
     echo '</div>'; // .captcha-inner
     echo '</div>'; // .captcha-container

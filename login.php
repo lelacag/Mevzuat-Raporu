@@ -43,11 +43,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!empty($errors)) {
         // don't process further if CSRF failed
     } else {
-        $username = sanitize_input($_POST['username'] ?? '');
+        // Keep raw login id (email may contain characters htmlspecialchars would encode).
+        $username = trim((string)($_POST['username'] ?? ''));
         $password = $_POST['password'] ?? '';
 
-        if (empty($username) || empty($password)) {
-            $errors[] = 'Username ve password zorunlu.';
+        if ($username === '' || $password === '') {
+            $errors[] = 'Kullanıcı adı/e-posta ve şifre zorunlu.';
         } else {
             $result = login($username, $password);
             if ($result === true) {
@@ -148,14 +149,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif (is_array($result) && isset($result['error'])) {
             if ($result['error'] === 'too_many_attempts') {
-                $errors[] = 'Çok fazla başarısız giriş denemesi. Lütfen 15 dakika sonra tekrar deneyin.';
+                $mins = max(1, (int)ceil(((int)($result['retry_after'] ?? LOGIN_LOCKOUT_TIME)) / 60));
+                $errors[] = 'Çok fazla başarısız giriş denemesi. Lütfen yaklaşık ' . $mins . ' dakika sonra tekrar deneyin. Doğru şifre ile giriş yaparsanız kilit hemen açılır.';
             } elseif ($result['error'] === 'email_not_verified') {
                 $errors[] = 'E-posta adresinizi doğrulamanız gerekiyor. Lütfen e-postanızı kontrol edin. / You need to verify your email address. Please check your email.';
             } elseif ($result['error'] === 'account_deleted') {
                 $errors[] = 'Bu hesap silinmiş. / This account has been deleted.';
             }
         } else {
-            $errors[] = 'Wrong username or password. Too many failed attempts will result in temporary lockout.';
+            $errors[] = 'Kullanıcı adı/e-posta veya şifre hatalı. Birkaç yanlış denemeden sonra geçici kilit uygulanır; doğru şifre kiliti kaldırır.';
         }
         }
     }
@@ -164,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 require_once __DIR__ . '/includes/landing_header.php';
 ?>
 
-<style>
+<style nonce="<?= htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8') ?>">
     body.login-page {
         background-color: #f9f9f9;
         display: flex;
@@ -228,33 +230,35 @@ require_once __DIR__ . '/includes/landing_header.php';
     }
 </style>
 
-<div class="content-section">
+<main id="site-content" class="content-section" tabindex="-1">
     <div class="content-container">
         <div class="content-item login-card">
             <div class="main-heading">
-                <h2>Giriş Yap</h2>
+                <h1>Giriş Yap</h1>
             </div>
 
             <div class="form-section">
                 <?php if (!empty($errors)): ?>
-                    <div class="form-alert form-alert-error">
+                    <div id="login-errors" class="form-alert form-alert-error" role="alert" tabindex="-1" autofocus>
+                        <ul>
                         <?php foreach ($errors as $error): ?>
-                            ✗ <?= htmlspecialchars($error) ?>
+                            <li><?= htmlspecialchars($error) ?></li>
                         <?php endforeach; ?>
+                        </ul>
                     </div>
                 <?php endif; ?>
 
-                <form method="POST">
+                <form method="POST"<?= !empty($errors) ? ' aria-describedby="login-errors"' : '' ?>>
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
 
                     <div class="form-group">
-                        <label for="username">Kullanıcı adı</label>
-                        <input type="text" id="username" name="username" required>
+                        <label for="username">Kullanıcı adı veya e-posta</label>
+                        <input type="text" id="username" name="username" required autocomplete="username"<?= !empty($errors) ? ' aria-describedby="login-errors"' : '' ?> value="<?= htmlspecialchars((string)($_POST['username'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                     </div>
 
                     <div class="form-group">
                         <label for="password">Şifre</label>
-                        <input type="password" id="password" name="password" required>
+                        <input type="password" id="password" name="password" required autocomplete="current-password"<?= !empty($errors) ? ' aria-describedby="login-errors"' : '' ?>>
                     </div>
 
                     <?php if (!empty($_GET['reject_cookies'])): ?>
@@ -274,7 +278,6 @@ require_once __DIR__ . '/includes/landing_header.php';
             </div>
         </div>
     </div>
-</div>
+</main>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
-

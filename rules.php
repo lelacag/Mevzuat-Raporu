@@ -1,7 +1,7 @@
 <?php
 // Set basic meta tags without relying on the translation helper (t()) before header is included.
 $META_TITLE = 'Kurallar ve Şartlar';
-$META_DESCRIPTION = 'Mevzuat Raporu topluluk kuralları: saygı, mahremiyet, telif haklarına saygı, spam yasağı ve moderasyon süreçleri.';
+$META_DESCRIPTION = 'Mevzuat Raporu topluluk kuralları, kullanım şartları ve herkese açık içeriklerin yerleştirilmesine ilişkin esaslar.';
 require_once __DIR__ . '/includes/header.php';
 ?>
 
@@ -49,7 +49,7 @@ require_once __DIR__ . '/includes/header.php';
 		<hr style="margin:24px 0; border:0; border-top:1px solid #eee;">
 
 		<div class="policy-body">
-			<p><strong><?= t('terms_last_update') ?>:</strong> <?= date('d.m.Y') ?></p>
+			<p><strong><?= t('terms_last_update') ?>:</strong> 10.11.2026</p>
 
 			<h2><?= t('terms_acceptance') ?></h2>
 			<p><?= t('terms_acceptance_desc') ?></p>
@@ -88,6 +88,36 @@ require_once __DIR__ . '/includes/header.php';
 
 			<h2><?= t('terms_user_content') ?></h2>
 			<p><?= t('terms_user_content_desc') ?></p>
+
+			<section aria-labelledby="icerik-yerlestirme-sartlari">
+				<h2 id="icerik-yerlestirme-sartlari">İçerik Yerleştirme Şartları</h2>
+				<p>Bu bölüm, Mevzuat Raporu'nun herkese açık gönderiler için sunduğu iframe yerleştirme kodunun başka internet sitelerinde kullanımını düzenler. Kodu kullanan kişi veya kuruluş, bu şartlara ve bu sayfadaki diğer ilgili kurallara uymayı kabul eder.</p>
+
+				<h3>İzin ve kapsam</h3>
+				<p>Bu şartlara uyulması koşuluyla, yerleştirme koduyla sunulan içeriği kendi internet sitenizde göstermeniz için sınırlı, münhasır olmayan, devredilemeyen ve geri alınabilir bir izin verilir. Bu izin, kodun veya içeriğin mülkiyetini devretmez; içeriği iframe dışında kopyalama, dağıtma veya başka amaçlarla kullanma hakkı sağlamaz. İçerik sahiplerinin telif ve diğer hakları saklıdır.</p>
+				<p>Yerleştirme yalnızca platformun bu amaçla sunduğu herkese açık içerikler için kullanılabilir. Özel gruplara veya erişimi kısıtlanmış diğer içeriklere ulaşmak için gizlilik ya da güvenlik önlemleri aşılamaz.</p>
+
+				<h3>Kaynak, bağlantı ve içerik bütünlüğü</h3>
+				<p>Yerleştirmenin boyutunu sitenize uygun şekilde ayarlayabilirsiniz; ancak içeriği yanıltıcı biçimde değiştirmeyin, kaynağı veya yazar bilgisini gizlemeyin ve orijinal gönderiye ulaşmayı engellemeyin. Yerleştirme, Mevzuat Raporu'nun sitenizi onayladığı veya sizinle ortaklık kurduğu izlenimini verecek şekilde sunulmamalıdır.</p>
+
+				<h3>İzin verilmeyen kullanımlar</h3>
+				<ul>
+					<li>Yerleştirmeyi hukuka aykırı içerik sunan, başkalarının haklarını ihlal eden veya nefret, tehdit ya da tacizi destekleyen sitelerde kullanmayın.</li>
+					<li>Önceden yazılı izin almadan, yerleştirilen içeriğe veya Mevzuat Raporu'na erişimi satmayın ya da doğrudan ücret karşılığında sunmayın.</li>
+					<li>Yerleştirmeyi veya içeriğini bir reklamın parçası olarak ya da reklam hedeflemesi amacıyla kullanmayın.</li>
+					<li>Yerleştirmeyi otomatik veri toplama, içeriği iframe dışında yeniden yayımlama veya yapay zekâ sistemlerini eğitme amacıyla kullanmayın.</li>
+				</ul>
+
+				<h3>Gizlilik ve ziyaretçilerin bilgilendirilmesi</h3>
+				<p>Yerleştirme yüklendiğinde ziyaretçinin tarayıcısı Mevzuat Raporu'na istek gönderir; IP adresi ve tarayıcının gönderdiği bağlantı bilgileri platforma iletilebilir. Sitenizin ziyaretçilerini kendi veri işleme faaliyetleriniz ve bu bağlantı hakkında bilgilendirmek, mevzuat gerektiriyorsa gerekli izinleri almak sizin sorumluluğunuzdadır. Mevzuat Raporu'nun uygulamaları için <a href="<?= htmlspecialchars(privacy_url(), ENT_QUOTES, 'UTF-8') ?>">Gizlilik Politikası</a>, <a href="<?= htmlspecialchars(cookie_policy_url(), ENT_QUOTES, 'UTF-8') ?>">Çerez Politikası</a> ve <a href="<?= htmlspecialchars(kvkk_url(), ENT_QUOTES, 'UTF-8') ?>">KVKK Aydınlatma Metni</a>'ni inceleyebilirsiniz.</p>
+
+				<h3>Erişimin değiştirilmesi ve kaldırılması</h3>
+				<p>Bir gönderi silinir, yayından kaldırılır veya artık herkese açık olmazsa yerleştirmede görüntülenmeyebilir. Mevzuat Raporu yerleştirme özelliğini veya bu şartları değiştirebilir, erişimi kısıtlayabilir ya da sona erdirebilir. Kodun kaldırılması istenirse gecikmeden sitenizden kaldırmalısınız. Güncellenen şartları kabul etmiyorsanız yerleştirme kodunu kaldırarak kullanımı sonlandırabilirsiniz.</p>
+
+				<h3>Sorumluluk ve iletişim</h3>
+				<p>Yerleştirme ve içerikler mevcut halleriyle sunulur; kesintisiz çalışma veya içeriğin doğruluğu ve güncelliği garanti edilmez. Kendi sitenizden ve bu şartlara aykırı kullanımınızdan kaynaklanan yükümlülüklerinizden yürürlükteki mevzuat çerçevesinde siz sorumlusunuz. Kanundan doğan hak ve yükümlülükler saklıdır. Sorularınızı veya bildirimlerinizi <a href="mailto:admin@mevzuatraporu.com">admin@mevzuatraporu.com</a> adresine iletebilirsiniz.</p>
+			</section>
+
 				<h2>AI ve Arama Motoru Optimizasyonu (JSON Olmadan)</h2>
 				<p>Bu platform, generative AI ve arama motorlarına uygunluk için semantik HTML ve açık başlıklar kullanmaya öncelik verir. JSON-LD gibi yapısal veri formatları fayda sağlar, ancak zorunlu değildir.</p>
 				<ul>

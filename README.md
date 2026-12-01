@@ -129,13 +129,21 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 
 ## Sürüm notları (özet)
 
+**v1.05 — Ekim–Aralık 2026 güncellemeleri:**
+
+- Genel: gönderi, grup, bildirim, profil ve içerik düzenleme akışlarında iyileştirmeler.
+- Kasım: tahlil sonuçları, taslaklar, görsel paylaşımı, davet e-postaları ve çevrimiçi kullanıcı göstergeleri.
+- Aralık: erişilebilirlik menüsü, yazı boyutu ve koyu tema seçenekleri; arayüz ve avatar iyileştirmeleri.
+
+Bu sürüm, üretim kaynaklarının bir anlık görüntüsüdür; geçmişteki ayrı çalışma oturumları Git commit'leri olarak yeniden oluşturulmamıştır.
+
 **v1.1 ve sonrası (geçmiş):**
 
 - Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri
 - Kullanıcı onay akışında sistem mesajları
 - Mimari iyileştirmeler, CSRF sertleştirme, performans ve operasyon adımları
 
-Güncel `main` ucu, sunucu tarafındaki uygulama ağacının güncel bir anlık görüntüsünü içerir; önceki mimari commit’ler geçmişte durur.
+Önceki mimari commit’ler Git geçmişinde durur.
 
 ---
 

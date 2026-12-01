@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/lang.php'; // defines t(); not loaded via header.php in API context
 
 $user_id = get_current_user_id();
 if (!$user_id) {
@@ -18,7 +19,8 @@ $scheduled_at = trim($_POST['scheduled_at'] ?? '');
 if ($scheduled_at === '') { $scheduled_at = null; }
 
 if ($post_id && !empty($new_content)) {
-    $result = edit_post($user_id, $post_id, $new_content, $scheduled_at);
+    $mention_confirmation = prepare_post_mention_confirmation($new_content, false);
+    $result = edit_post($user_id, $post_id, $new_content, $scheduled_at, $mention_confirmation);
     
     if (isset($result['error'])) {
         if ($result['error'] === 'premium_required') {

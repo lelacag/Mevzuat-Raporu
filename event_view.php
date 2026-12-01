@@ -8,6 +8,30 @@ require_once __DIR__ . '/includes/header.php';
 $current_user_id = get_current_user_id();
 $csrf_token = generate_csrf_token();
 
+if (!is_admin() && !is_user_premium($current_user_id)) {
+    $events_css_path = __DIR__ . '/assets/css/events.css';
+    $events_ver = file_exists($events_css_path) ? filemtime($events_css_path) : time();
+    ?>
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/events.css?v=<?= $events_ver ?>">
+    <div class="main-container single-column page-events">
+        <main class="content-area form-centered">
+            <div class="events-container">
+                <header class="events-header">
+                    <h1 class="section-title">📅 Etkinlikler</h1>
+                </header>
+                <div class="premium-prompt">
+                    <h2>⭐ Premium Özellik</h2>
+                    <p>Etkinlikleri görmek için premium üye olmalısınız!</p>
+                    <a href="<?= premium_url() ?>">Premium'a Geçin</a>
+                </div>
+            </div>
+        </main>
+    </div>
+    <?php
+    require_once __DIR__ . '/includes/footer.php';
+    exit;
+}
+
 // id required
 if (empty($_GET['id'])) {
     header('Location: ' . events_url());
@@ -187,7 +211,7 @@ $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
                         <input type="hidden" name="referer" value="<?= htmlspecialchars(event_view_url($detail['id'], $detail['title'])) ?>">
                         <button type="submit" class="btn <?= $user_attending ? 'btn-cancel' : 'btn-approve' ?>"><?= $user_attending ? 'Katılmaktan Vazgeç' : 'Katılacağım' ?></button>
                     </form>
-                    <a class="btn-attendees" href="<?= BASE_PATH ?>/event_attendees.php?id=<?= $detail['id'] ?>">Katılanlar (<?= $attendees_count ?>)</a>
+                    <a class="btn-attendees" href="<?= htmlspecialchars(event_attendees_url($detail['id'], $detail['title'] ?? '')) ?>">Katılanlar (<?= $attendees_count ?>)</a>
                 <?php else: ?>
                     <a href="<?= BASE_PATH ?>/giris" class="btn btn-approve">Giriş yap ve katıl</a>
                 <?php endif; ?>

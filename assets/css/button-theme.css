@@ -1,0 +1,249 @@
+:is(
+    .private-group-button,
+    .green-action-button,
+    .btn-post,
+    .outbound-actions .btn-post,
+    .landing-header-right .btn-primary,
+    .btn-join-group:not(.btn-leave-group):not(.edit),
+    .btn-join,
+    .btn-secondary,
+    .btn-block.primary,
+    .btn-success,
+    .btn-compact.btn-success,
+    .btn-attendees,
+    .page-events .btn-add-event,
+    .sidebar-section.invite .invite-btn,
+    .tag-navigation > .tag-label,
+    .tag-navigation .tag-item .insert-tag,
+    .content-wrapper button[type="submit"],
+    .submit-btn,
+    .login-card .btn-primary,
+    .post-box button,
+    .profile-action-buttons .follow-btn-compact:not(.following),
+    .admin-main-container .btn-save,
+    .admin-main-container .btn-approve,
+    .admin-main-container .btn-compact
+) {
+    border: 1px solid #3e7729;
+    border-radius: 5px;
+    background: linear-gradient(to bottom, #8bcf5c 0%, #66ad40 48%, #4c902f 100%);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #397326;
+    text-shadow: 0 -1px 0 rgba(42, 91, 28, 0.7);
+}
+
+:is(
+    .private-group-button,
+    .green-action-button,
+    .btn-post,
+    .outbound-actions .btn-post,
+    .landing-header-right .btn-primary,
+    .btn-join-group:not(.btn-leave-group):not(.edit),
+    .btn-join,
+    .btn-secondary,
+    .btn-block.primary,
+    .btn-success,
+    .btn-compact.btn-success,
+    .btn-attendees,
+    .page-events .btn-add-event,
+    .sidebar-section.invite .invite-btn,
+    .tag-navigation .tag-item .insert-tag,
+    .content-wrapper button[type="submit"],
+    .submit-btn,
+    .login-card .btn-primary,
+    .post-box button,
+    .profile-action-buttons .follow-btn-compact:not(.following),
+    .admin-main-container .btn-save,
+    .admin-main-container .btn-approve,
+    .admin-main-container .btn-compact
+):hover {
+    border-color: #3e7729;
+    background: linear-gradient(to bottom, #96d96a 0%, #6fb849 48%, #559b37 100%);
+    color: #fff;
+    text-decoration: none;
+}
+
+.profile-action-buttons .follow-btn-compact:not(.following) {
+    border-color: #3e7729 !important;
+    background: linear-gradient(to bottom, #8bcf5c 0%, #66ad40 48%, #4c902f 100%) !important;
+    color: #fff !important;
+}
+
+:is(.private-group-secondary, .btn-outline, .btn-outline-green) {
+    border: 1px solid #b7c8ad;
+    border-radius: 5px;
+    background: linear-gradient(to bottom, #fff 0%, #f5f8f2 100%);
+    color: #3c672e;
+    box-shadow: inset 0 1px 0 #fff, 0 2px 0 #e0e7dc;
+    text-decoration: none;
+}
+
+:is(
+    .private-group-secondary,
+    .btn-outline,
+    .btn-outline-green,
+    .outbound-actions .btn-outline,
+    .page-landing-basic .join-actions-login .btn-outline
+) {
+    border: 1px solid #b7c8ad !important;
+    border-radius: 5px !important;
+    background: linear-gradient(to bottom, #fff 0%, #f5f8f2 100%) !important;
+    color: #3c672e !important;
+    box-shadow: inset 0 1px 0 #fff, 0 2px 0 #e0e7dc !important;
+}
+
+.page-landing-basic .join-actions-register .btn-post {
+    border: 1px solid #3e7729 !important;
+    border-radius: 5px !important;
+    background: linear-gradient(to bottom, #8bcf5c 0%, #66ad40 48%, #4c902f 100%) !important;
+    color: #fff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #397326 !important;
+    text-shadow: 0 -1px 0 rgba(42, 91, 28, 0.7) !important;
+}
+
+:is(
+    .private-group-secondary,
+    .btn-outline,
+    .btn-outline-green,
+    .outbound-actions .btn-outline,
+    .page-landing-basic .join-actions-login .btn-outline
+):hover {
+    border-color: #91ae80;
+    background: linear-gradient(to bottom, #fff 0%, #ebf3e6 100%) !important;
+    color: #315a25 !important;
+    text-decoration: none;
+}
+
+.page-landing-basic .join-actions-register .btn-post:hover {
+    border-color: #3e7729 !important;
+    background: linear-gradient(to bottom, #96d96a 0%, #6fb849 48%, #559b37 100%) !important;
+    color: #fff !important;
+}
+
+:is(
+    .private-group-button,
+    .private-group-secondary,
+    .green-action-button,
+    .btn-post,
+    .landing-header-right .btn-primary,
+    .btn-join-group:not(.btn-leave-group):not(.edit),
+    .btn-join,
+    .btn-secondary,
+    .btn-block.primary,
+    .btn-success,
+    .btn-attendees,
+    .page-events .btn-add-event,
+    .sidebar-section.invite .invite-btn,
+    .content-wrapper button[type="submit"],
+    .submit-btn,
+    .login-card .btn-primary,
+    .post-box button,
+    .btn-outline,
+    .btn-outline-green
+):focus-visible {
+    outline: 3px solid rgba(64, 123, 40, 0.28);
+    outline-offset: 2px;
+}
+
+.header-nav .menu-links > .header-auth-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 7px 14px;
+    font: 600 13px/1.3 'Helvetica Neue', Arial, sans-serif;
+    text-decoration: none;
+}
+
+.group-actions > .green-action-button {
+    min-height: 36px !important;
+    padding: 7px 14px !important;
+    border: 1px solid #3e7729 !important;
+    border-radius: 5px !important;
+    background: linear-gradient(to bottom, #8bcf5c 0%, #66ad40 48%, #4c902f 100%) !important;
+    color: #fff !important;
+    font: 600 13px/1.3 'Helvetica Neue', Arial, sans-serif !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #397326 !important;
+    text-shadow: 0 -1px 0 rgba(42, 91, 28, 0.7) !important;
+}
+
+.group-actions > .green-action-button:hover {
+    border-color: #3e7729 !important;
+    background: linear-gradient(to bottom, #96d96a 0%, #6fb849 48%, #559b37 100%) !important;
+    color: #fff !important;
+    text-decoration: none !important;
+}
+
+.group-actions > form .btn-leave-group,
+.group-card-actions .btn-leave {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 7px 14px;
+    border: 1px solid #b52e35;
+    border-radius: 5px;
+    background: linear-gradient(to bottom, #f4777b 0%, #df4d54 48%, #c9363e 100%);
+    color: #fff;
+    font: 600 13px/1.3 'Helvetica Neue', Arial, sans-serif;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #a3262d;
+    text-shadow: 0 -1px 0 rgba(112, 25, 30, 0.65);
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.group-actions > form .btn-leave-group:hover,
+.group-card-actions .btn-leave:hover {
+    border-color: #a9272e;
+    background: linear-gradient(to bottom, #f78689 0%, #e45b62 48%, #cf4149 100%);
+}
+
+.group-actions > form .btn-leave-group:active,
+.group-card-actions .btn-leave:active {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 2px rgba(112, 25, 30, 0.2), 0 1px 0 #a3262d;
+}
+
+.group-actions > form .btn-leave-group:focus-visible,
+.group-card-actions .btn-leave:focus-visible {
+    outline: 3px solid rgba(201, 54, 62, 0.28);
+    outline-offset: 2px;
+}
+
+.sidebar-section.invite .invite-btn {
+    border: 1px solid #3e7729;
+    border-radius: 5px;
+    background: linear-gradient(to bottom, #8bcf5c 0%, #66ad40 48%, #4c902f 100%);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #397326;
+    text-shadow: 0 -1px 0 rgba(42, 91, 28, 0.7);
+}
+
+.sidebar-section.invite .invite-btn:hover {
+    border-color: #3e7729;
+    background: linear-gradient(to bottom, #96d96a 0%, #6fb849 48%, #559b37 100%);
+    color: #fff;
+}
+
+.article-editor-layout .article-form-actions .article-draft-delete {
+    border-color: #b52e35;
+    background: linear-gradient(to bottom, #f4777b 0%, #df4d54 48%, #c9363e 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #a3262d;
+    text-shadow: 0 -1px 0 rgba(112, 25, 30, 0.65);
+}
+
+.article-editor-layout .article-form-actions .article-draft-delete:hover {
+    border-color: #a9272e;
+    background: linear-gradient(to bottom, #f78689 0%, #e45b62 48%, #cf4149 100%);
+}
+
+.article-editor-layout .article-form-actions .article-draft-cancel {
+    border-color: #596169;
+    background: linear-gradient(to bottom, #929ba3 0%, #79838c 48%, #626c75 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #4d555d;
+    text-shadow: 0 -1px 0 rgba(49, 55, 61, 0.65);
+}
+
+.article-editor-layout .article-form-actions .article-draft-cancel:hover {
+    border-color: #4d555d;
+    background: linear-gradient(to bottom, #a0a8af 0%, #87919a 48%, #707b84 100%);
+}

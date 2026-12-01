@@ -13,7 +13,8 @@ $icon_map = [
 ];
 $type = $notification['type'];
 $icon = $icon_map[$type] ?? '#';
-$text_key = 'notification_' . $type;
+$text_key = $type === 'reply' && !empty($notification['target_url'])
+    ? 'notification_thread_reply' : 'notification_' . $type;
 $text = !empty($notification['text']) ? html_entity_decode($notification['text'], ENT_QUOTES, 'UTF-8') : t($text_key);
 ?>
 <article class="notification <?= $notification['read_at'] ? '' : 'unread' ?>" id="notification-<?= $notification['id'] ?>">
@@ -49,7 +50,9 @@ $text = !empty($notification['text']) ? html_entity_decode($notification['text']
 
     <div class="notification-actions">
         <?php if (!empty($notification['post_id'])): ?>
-            <?php if (!empty($notification['post_content'])): ?>
+            <?php if (!empty($notification['target_url'])): ?>
+                <a href="<?= htmlspecialchars($notification['target_url'], ENT_QUOTES, 'UTF-8') ?>" class="notification-link"><?= t('notification_view') ?></a>
+            <?php elseif (!empty($notification['post_content'])): ?>
                 <a href="<?= post_url($notification['post_id']) ?>" class="notification-link"><?= t('notification_view') ?></a>
             <?php else: ?>
                 <a href="<?= BASE_PATH ?>/group_post.php?id=<?= $notification['post_id'] ?>" class="notification-link"><?= t('notification_view') ?></a>

@@ -9,14 +9,20 @@ foreach ($poll['options'] as $o) { $total_votes += (int)$o['votes_count']; }
         $title = trim($poll['title'] ?? '');
         // raw post content may serve as description/question inside the box
         $post_raw = '';
+        $mention_type = null;
+        $mention_id = null;
         if (!empty($poll['group_post_id']) && !empty($gp) && isset($gp['id']) && (int)$gp['id'] === (int)$poll['group_post_id'] && !empty($gp['content'])) {
             $post_raw = $gp['content'];
+            $mention_type = 'group_post'; $mention_id = $gp['id'];
         } elseif (!empty($poll['post_id']) && !empty($post) && isset($post['id']) && (int)$post['id'] === (int)$poll['post_id'] && !empty($post['content'])) {
             $post_raw = $post['content'];
+            $mention_type = 'post'; $mention_id = $post['id'];
         } elseif (!empty($post) && empty($poll['group_post_id']) && !empty($post['content'])) {
             $post_raw = $post['content'];
+            $mention_type = 'post'; $mention_id = $post['id'] ?? null;
         } elseif (!empty($gp) && empty($poll['post_id']) && !empty($gp['content'])) {
             $post_raw = $gp['content'];
+            $mention_type = 'group_post'; $mention_id = $gp['id'] ?? null;
         }
         $post_text = trim(strip_tags($post_raw));
         // Determine whether to show title: if post content starts with title (we used Açıklama as title) hide it to avoid duplication
@@ -39,7 +45,7 @@ foreach ($poll['options'] as $o) { $total_votes += (int)$o['votes_count']; }
             ?>
             <div class="poll-description">
                 <a href="<?= htmlspecialchars($poll_link, ENT_QUOTES, 'UTF-8') ?>" class="poll-description-link">
-                    <?= render_rich_text($post_raw) ?>
+                    <?= render_rich_text($post_raw, $mention_id && function_exists('content_mention_resolution') ? content_mention_resolution($mention_type, $mention_id, $post_raw) : null) ?>
                 </a>
             </div>
         <?php endif; ?>
@@ -69,10 +75,10 @@ foreach ($poll['options'] as $o) { $total_votes += (int)$o['votes_count']; }
             }
         ?>
         <?php if ($can_view_stats): ?>
-            <a href="<?= BASE_PATH ?>/anket/<?= rawurlencode($poll['slug'] ?? ('anket-' . $poll['id'])) ?>/<?= (int)$poll['id'] ?>?stats=1" class="btn-small">📊 İstatistikler</a>
+            <a href="<?= BASE_PATH ?>/anket/<?= rawurlencode($poll['slug'] ?? ('anket-' . $poll['id'])) ?>/<?= (int)$poll['id'] ?>?stats=1" class="btn-small poll-test-management-btn">📊 İstatistikler</a>
         <?php endif; ?>
         <?php if (empty($suppress_poll_block_edit) && !empty($current_user_id) && isset($poll['user_id']) && (int)$current_user_id === (int)$poll['user_id']): ?>
-            <a href="<?= BASE_PATH ?>/anket/duzenle/<?= (int)$poll['id'] ?>" class="btn-small">✏️ Düzenle</a>
+            <a href="<?= BASE_PATH ?>/anket/duzenle/<?= (int)$poll['id'] ?>" class="btn-small poll-test-management-btn">✏️ Düzenle</a>
         <?php endif; ?>
         <?php if (!empty($poll['user_vote']) && !empty($current_user_id)): ?>
             <form method="POST" action="<?= BASE_PATH ?>/api/poll_vote.php" class="action-form-inline">

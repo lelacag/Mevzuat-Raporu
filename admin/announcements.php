@@ -5,6 +5,8 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../modules/announcement_email.php';
+require_once __DIR__ . '/../modules/announcement_images.php';
 
 $current_user_id = get_current_user_id();
 if (!$current_user_id) {
@@ -13,6 +15,11 @@ if (!$current_user_id) {
 }
 $current_user = get_user($current_user_id);
 require_admin_perm('manage_notifications');
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['email_action'])) {
+    require __DIR__ . '/announcement_email_preview.php';
+    exit;
+}
 
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 $is_bulk_optin_page = isset($_GET['action']) && $_GET['action'] === 'bulk_optin';
@@ -786,7 +793,8 @@ if (!function_exists('run_announcement_email_worker')) {
             $retryDelay  = 600;
 
             $stmt = $db->prepare(
-                "SELECT ae.*, a.title, a.content, a.slug
+                "SELECT ae.*, a.title, a.content, a.slug, a.created_at,
+                        a.email_subject, a.email_greeting, a.email_signoff
                    FROM announcement_emails ae
                    JOIN announcements a ON ae.announcement_id = a.id
                   WHERE ae.status = 'queued'
@@ -800,15 +808,13 @@ if (!function_exists('run_announcement_email_worker')) {
 
             $sent = 0; $failed = 0;
             foreach ($jobs as $job) {
-                $subject = '[Mevzuat Raporu Duyuru] ' . $job['title'];
-                $body  = "Merhaba,\n\n";
-                $body .= $job['content'] . "\n\n";
-                $body .= "Daha fazla: " . full_url(BASE_PATH . '/duyuru/' . urlencode($job['slug'])) . "\n\n";
-                $body .= "İyi günler!";
-
                 $sendOk = false; $error = '';
-                try { $sendOk = send_email($job['email'], $subject, $body); }
-                catch (Throwable $e) { $error = $e->getMessage(); }
+                try {
+                    $message = announcement_email_message($job);
+                    $sendOk = send_email_message($job['email'], $message['subject'], $message['html'], $message['text']);
+                } catch (Throwable $e) {
+                    $error = $e->getMessage();
+                }
 
                 if ($sendOk) {
                     $db->prepare("UPDATE announcement_emails SET status='sent', attempts=attempts+1, sent_at=NOW(), last_error=NULL WHERE id=?")->execute([$job['id']]);
@@ -888,7 +894,66 @@ function ensure_celebrations_table() {
 
 $action = $_GET['action'] ?? 'list';
 $announcement_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
-$announcement_image_upload_snippet = null;
+$edit_announcement = null;
+$preview = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    http_response_code(413);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo 'Form verileri alınamadı; yükleme boyutu sınırı aşılmış olabilir. Önceki oturum taslağınız değiştirilmedi. Tarayıcının Geri düğmesiyle yazınıza dönün ve daha az veya daha küçük görseller seçin.';
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['create', 'edit'], true)) {
+    $action = $_POST['action'];
+    $announcement_id = $action === 'edit' ? (int)($_POST['id'] ?? 0) : 0;
+} elseif ($action === 'create') {
+    $announcement_id = 0;
+}
+
+$announcement_draft_fields = [
+    'title' => '', 'summary' => '', 'content' => '', 'sources' => '',
+    'email_subject' => null, 'email_greeting' => '', 'email_signoff' => '',
+    'is_active' => 1, 'send_email' => 0, 'send_at' => null,
+];
+$announcement_draft_key = 'u' . $current_user_id . 'a' . $announcement_id;
+$announcement_list_url = BASE_PATH . '/admin/announcements.php';
+$editor_url = $announcement_list_url . '?action='
+    . ($announcement_id > 0 ? 'edit&id=' . $announcement_id : 'create');
+if (!empty($_REQUEST['sid']) && is_string($_REQUEST['sid'])) {
+    $session_query = 'sid=' . rawurlencode(preg_replace('/[^A-Za-z0-9._-]/', '', $_REQUEST['sid']));
+    $editor_url .= '&' . $session_query;
+    $announcement_list_url .= '?' . $session_query;
+}
+
+if (in_array($action, ['create', 'edit', 'preview'], true)) {
+    $edit_announcement = $announcement_draft_fields;
+    if ($action !== 'create') {
+        $stmt = $db->prepare('SELECT * FROM announcements WHERE id = ?');
+        $stmt->execute([$announcement_id]);
+        $saved_announcement = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$saved_announcement) {
+            $_SESSION['flash_error'] = 'Duyuru bulunamadı.';
+            header('Location: ' . $announcement_list_url);
+            exit;
+        }
+        $edit_announcement = array_merge($edit_announcement, $saved_announcement);
+    }
+
+    if ($action === 'preview') {
+        $preview = $edit_announcement;
+        $action = 'edit';
+    } elseif (is_array($_SESSION['announcement_drafts'][$announcement_draft_key] ?? null)) {
+        $edit_announcement = array_merge(
+            $edit_announcement,
+            array_intersect_key($_SESSION['announcement_drafts'][$announcement_draft_key], $announcement_draft_fields)
+        );
+    }
+}
+
+$save_announcement_draft = static function () use (&$edit_announcement, $announcement_draft_key, $announcement_draft_fields): void {
+    $_SESSION['announcement_drafts'][$announcement_draft_key] = array_intersect_key($edit_announcement, $announcement_draft_fields);
+};
 
 // Some installs might not have the `sources` column yet (DB migrations may be pending).
 // Detect it and fall back to the older schema if needed.
@@ -997,203 +1062,75 @@ if ($action === 'celebrations') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     require_csrf();
     if ($_POST['action'] === 'create' || $_POST['action'] === 'edit') {
+        if (isset($_POST['discard_draft'])) {
+            unset($_SESSION['announcement_drafts'][$announcement_draft_key]);
+            header('Location: ' . $announcement_list_url, true, 303);
+            exit;
+        }
+
         $title = $_POST['title'] ?? '';
         $summary = $_POST['summary'] ?? '';
         $content = $_POST['content'] ?? '';
         $sources = $_POST['sources'] ?? '';
+        $email_subject = trim($_POST['email_subject'] ?? '');
+        $email_subject = $email_subject !== '' ? $email_subject : null;
+        $email_greeting = trim($_POST['email_greeting'] ?? '');
+        $email_signoff = trim($_POST['email_signoff'] ?? '');
         $is_active = isset($_POST['is_active']) ? 1 : 0;
-        $announcement_image_upload_snippet = null;
+        $send_email = isset($_POST['send_email']) ? 1 : 0;
+        $send_at = !empty($_POST['send_at']) ? trim($_POST['send_at']) : null;
+        $is_upload_action = isset($_POST['upload_image']);
+        $selected_images = _article_normalize_files($_FILES['announcement_images'] ?? $_FILES['announcement_image'] ?? []);
 
         // Button-based save mode: publish vs draft
         $save_as = $_POST['save_as'] ?? 'publish';
-        if ($save_as === 'draft') {
-            $is_active = 0;
-        } else {
-            $is_active = 1;
-        }
 
-        $is_upload_action = isset($_POST['upload_image']);
+        $edit_announcement = array_merge($edit_announcement, [
+            'title' => $title,
+            'summary' => $summary,
+            'content' => $content,
+            'sources' => $sources,
+            'email_subject' => $email_subject,
+            'email_greeting' => $email_greeting,
+            'email_signoff' => $email_signoff,
+            'is_active' => $is_active,
+            'send_email' => $send_email,
+            'send_at' => $send_at,
+        ]);
+        $save_announcement_draft();
+
         if ($is_upload_action) {
-            if (!empty($_FILES['announcement_image']) && isset($_FILES['announcement_image']['error']) && $_FILES['announcement_image']['error'] !== UPLOAD_ERR_NO_FILE) {
-                $file = $_FILES['announcement_image'];
-                if ($file['error'] !== UPLOAD_ERR_OK) {
-                    $uploadErrors = [
-                        UPLOAD_ERR_INI_SIZE => 'Yüklenen dosya PHP ayarlarında belirtilen maksimum boyuttan büyük.',
-                        UPLOAD_ERR_FORM_SIZE => 'Yüklenen dosya form tarafından izin verilen maksimum boyutu aşıyor.',
-                        UPLOAD_ERR_PARTIAL => 'Dosya yalnızca kısmen yüklendi. Lütfen tekrar deneyin.',
-                        UPLOAD_ERR_NO_FILE => 'Dosya seçilmedi.',
-                        UPLOAD_ERR_NO_TMP_DIR => 'Geçici dosya dizini bulunamadı.',
-                        UPLOAD_ERR_CANT_WRITE => 'Dosya diske yazılamadı.',
-                        UPLOAD_ERR_EXTENSION => 'Dosya yüklemesi bir eklenti tarafından durduruldu.',
-                    ];
-                    $flash_error = $uploadErrors[$file['error']] ?? 'Resim yüklenirken bilinmeyen bir hata oluştu.';
-                    error_log('[ANNOUNCEMENTS] upload error code=' . $file['error'] . ' message=' . $flash_error);
-                } elseif ($file['size'] > 5 * 1024 * 1024) {
-                    $flash_error = 'Dosya çok büyük. Maksimum boyut 5MB.';
-                } else {
-                    $mime = null;
-                    if (function_exists('finfo_open')) {
-                        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                        if ($finfo !== false) {
-                            $mime = finfo_file($finfo, $file['tmp_name']);
-                            finfo_close($finfo);
-                        }
-                    }
-                    if ($mime === null && function_exists('mime_content_type')) {
-                        $mime = mime_content_type($file['tmp_name']);
-                    }
-                    $allowed_mimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-                    if ($mime === null) {
-                        $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                        $mime = $ext === 'jpg' || $ext === 'jpeg' ? 'image/jpeg' : ($ext === 'png' ? 'image/png' : ($ext === 'gif' ? 'image/gif' : ($ext === 'webp' ? 'image/webp' : '')));
-                    }
-                    if (!in_array($mime, $allowed_mimes, true)) {
-                        $flash_error = 'Geçersiz dosya türü. Yalnızca JPEG, PNG, GIF ve WebP kabul edilir.';
-                    } else {
-                        $projectRoot = realpath(dirname(__DIR__)) ?: dirname(__DIR__);
-                        $uploadRoot = $projectRoot . '/tmp/announcements';
-                        if (!is_dir($uploadRoot)) {
-                            if (!@mkdir($uploadRoot, 0755, true) && !is_dir($uploadRoot)) {
-                                $flash_error = 'Resim deposu oluşturulamadı. Sunucu izinlerini kontrol edin.';
-                            }
-                        }
-                        if (empty($flash_error)) {
-                            $resolvedUploadRoot = realpath($uploadRoot);
-                            if ($resolvedUploadRoot !== false) {
-                                $uploadRoot = $resolvedUploadRoot;
-                            }
-                            $basename = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($file['name']));
-                            $filename = time() . '_' . bin2hex(random_bytes(4)) . '_' . $basename;
-                            $dest = $uploadRoot . '/' . $filename;
-                            $dest = preg_replace('#/+#', '/', $dest);
-                            if (@move_uploaded_file($file['tmp_name'], $dest)) {
-                                $urlPath = '/announcement.php?serve=image&name=' . rawurlencode($filename);
-                                $announcement_image_upload_snippet = '[image]' . full_url($urlPath) . '[/image]';
-                                $flash_success = 'Resim yüklendi. İçeriğe yapıştırmak için aşağıdaki kodu kullanın.';
-                            } else {
-                                $file_debug = [];
-                                $file_debug[] = 'tmp=' . ($file['tmp_name'] ?? '');
-                                $file_debug[] = 'is_uploaded=' . (is_uploaded_file($file['tmp_name']) ? 'yes' : 'no');
-                                $file_debug[] = 'writable=' . (is_writable($uploadRoot) ? 'yes' : 'no');
-                                $file_debug[] = 'uploadRoot=' . $uploadRoot;
-                                if (function_exists('realpath')) {
-                                    $file_debug[] = 'uploadRoot_real=' . (realpath($uploadRoot) ?: 'none');
-                                }
-                                $file_debug[] = 'dest=' . $dest;
-
-                                // extra diagnostics: owner/perm of tmp file and upload dir, process uid/gid, php temp and open_basedir
-                                if (!empty($file['tmp_name']) && file_exists($file['tmp_name'])) {
-                                    $st = @stat($file['tmp_name']);
-                                    if ($st) {
-                                        $file_debug[] = 'tmp_owner=' . ($st['uid'] ?? '?') . '/' . ($st['gid'] ?? '?');
-                                        $file_debug[] = 'tmp_perms=' . sprintf('%o', $st['mode'] & 0777);
-                                    } else {
-                                        $file_debug[] = 'tmp_stat=failed';
-                                    }
-                                } else {
-                                    $file_debug[] = 'tmp_exists=' . (file_exists($file['tmp_name']) ? 'yes' : 'no');
-                                }
-
-                                $dstSt = @stat($uploadRoot);
-                                if ($dstSt) {
-                                    $file_debug[] = 'uploadRoot_owner=' . ($dstSt['uid'] ?? '?') . '/' . ($dstSt['gid'] ?? '?');
-                                    $file_debug[] = 'uploadRoot_perms=' . sprintf('%o', $dstSt['mode'] & 0777);
-                                } else {
-                                    $file_debug[] = 'uploadRoot_stat=failed';
-                                }
-
-                                if (function_exists('posix_geteuid')) {
-                                    $euid = posix_geteuid();
-                                    $egid = posix_getegid();
-                                    $file_debug[] = 'proc_euid=' . $euid . '/' . $egid;
-                                    if (function_exists('posix_getpwuid')) {
-                                        $pw = posix_getpwuid($euid);
-                                        if ($pw) { $file_debug[] = 'proc_user=' . ($pw['name'] ?? $euid); }
-                                    }
-                                }
-                                $file_debug[] = 'php_upload_tmp_dir=' . ini_get('upload_tmp_dir');
-                                $file_debug[] = 'sys_temp_dir=' . sys_get_temp_dir();
-                                $file_debug[] = 'open_basedir=' . ini_get('open_basedir');
-
-                                $fallback_ok = false;
-                                if (!empty($file['tmp_name']) && file_exists($file['tmp_name'])) {
-                                    $fallback_ok = @rename($file['tmp_name'], $dest);
-                                    if (!$fallback_ok) {
-                                        $fallback_ok = @copy($file['tmp_name'], $dest) && @unlink($file['tmp_name']);
-                                        $file_debug[] = 'fallback_copy=' . ($fallback_ok ? 'success' : 'failed');
-                                    } else {
-                                        $file_debug[] = 'fallback_rename=success';
-                                    }
-                                }
-
-                                $lastErr = error_get_last();
-                                if ($lastErr) {
-                                    $file_debug[] = 'err=' . trim($lastErr['message']);
-                                }
-                                error_log('[ANNOUNCEMENTS] move_uploaded_file failed: ' . implode(' | ', $file_debug));
-                                if ($fallback_ok) {
-                                    $urlPath = '/assets/uploads/announcements/' . $filename;
-                                    $announcement_image_upload_snippet = '[image]' . full_url($urlPath) . '[/image]';
-                                    $flash_success = 'Resim yüklendi (fallback ile). İçeriğe yapıştırmak için aşağıdaki kodu kullanın.';
-                                } else {
-                                    $flash_error = 'Dosya kaydedilirken bir hata oluştu. Lütfen dizin izinlerini kontrol edin.';
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                $flash_error = 'Lütfen yüklemek için bir resim seçin.';
+            $uploaded = store_announcement_uploaded_images($selected_images);
+            foreach ($uploaded['snippets'] as $snippet) {
+                $content .= ($content === '' ? '' : "\n\n") . $snippet;
             }
-
-            if (!empty($flash_error)) {
-                $_SESSION['flash_error'] = $flash_error;
-            } elseif (!empty($flash_success)) {
-                $_SESSION['flash'] = $flash_success;
+            $edit_announcement['content'] = $content;
+            $save_announcement_draft();
+            if ($uploaded['snippets'] !== []) {
+                $_SESSION['flash'] = count($uploaded['snippets']) . ' görsel metne eklendi. Yazınız ve diğer alanlar oturum taslağında korundu; duyuru yayınlanmadı.';
             }
-
-            $edit_announcement = array_merge($edit_announcement ?? [], [
-                'title' => $title,
-                'summary' => $summary,
-                'content' => $content,
-                'sources' => $sources,
-                'is_active' => $is_active,
-            ]);
-            if (isset($_POST['id'])) {
-                $edit_announcement['id'] = (int)$_POST['id'];
+            if ($uploaded['errors'] !== []) {
+                $_SESSION['flash_error'] = implode(' ', $uploaded['errors']);
             }
+            header('Location: ' . $editor_url, true, 303);
+            exit;
         }
 
-        // Preview requested? Render preview server-side immediately (no JS)
-        if (!$is_upload_action && isset($_POST['preview'])) {
+        if ($selected_images !== []) {
+            $_SESSION['flash_error'] = 'Duyuru kaydedilmedi. Görselleri yeniden seçip önce “Görselleri Metne Ekle” düğmesiyle ekleyin. Yazınız oturum taslağında korundu.';
+        } elseif (isset($_POST['preview'])) {
             if (empty($title) || empty($summary) || empty($content)) {
                 $_SESSION['flash_error'] = 'Tüm alanlar gerekli.';
             } else {
-                $preview = [
-                    'title' => $title,
-                    'summary' => $summary,
-                    'content' => $content,
-                    'sources' => $sources,
-                    'is_active' => $is_active,
-                ];
-                // keep form populated for the user to continue editing
-                $edit_announcement = array_merge($edit_announcement ?? [], [
-                    'title' => $title,
-                    'summary' => $summary,
-                    'content' => $content,
-                    'sources' => $sources,
-                    'is_active' => $is_active,
-                ]);
-                if (isset($_POST['id'])) {
-                    $edit_announcement['id'] = (int)$_POST['id'];
-                }
+                $preview = $edit_announcement;
             }
-        } elseif (!$is_upload_action) {
+        } else {
             $isDraft = ($save_as === 'draft');
 
-        if (!$isDraft && (empty($title) || empty($summary) || empty($content))) {
+            if (!$isDraft && (empty($title) || empty($summary) || empty($content))) {
                 $_SESSION['flash_error'] = 'Tüm alanlar gerekli.';
             } else {
+                $is_active = $isDraft ? 0 : 1;
                 // Generate SEO-friendly slug from title
                 $slug = generate_slug($title);
                 // If title is empty or slug generation fails, create a safe fallback.
@@ -1212,33 +1149,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     $slug = $base_slug . '-' . $suffix;
                 }
 
-                $send_email = isset($_POST['send_email']) ? 1 : 0;
-        $send_at = !empty($_POST['send_at']) ? trim($_POST['send_at']) : null;
-        $send_at_ts = null;
-        if ($send_at) {
-            $send_at_ts = date('Y-m-d H:i:s', strtotime($send_at));
-        }
+                $send_at_ts = null;
+                if ($send_at) {
+                    $send_at_ts = date('Y-m-d H:i:s', strtotime($send_at));
+                }
 
-        $email_status = (!$isDraft && $send_email) ? 'queued' : null;
+                $email_status = (!$isDraft && $send_email) ? 'queued' : null;
 
-        if ($_POST['action'] === 'create') {
+                if ($_POST['action'] === 'create') {
                     if ($has_sources_column) {
-                        $stmt = $db->prepare("INSERT INTO announcements (title, slug, summary, content, sources, created_by, is_active, send_email, email_status, send_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                        $stmt->execute([$title, $slug, $summary, $content, $sources, $current_user_id, $is_active, $send_email, $email_status, $send_at_ts]);
+                        $stmt = $db->prepare("INSERT INTO announcements (title, slug, summary, content, sources, created_by, is_active, send_email, email_status, send_at, email_subject, email_greeting, email_signoff) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                        $stmt->execute([$title, $slug, $summary, $content, $sources, $current_user_id, $is_active, $send_email, $email_status, $send_at_ts, $email_subject, $email_greeting, $email_signoff]);
                     } else {
-                        $stmt = $db->prepare("INSERT INTO announcements (title, slug, summary, content, created_by, is_active, send_email, email_status, send_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                        $stmt->execute([$title, $slug, $summary, $content, $current_user_id, $is_active, $send_email, $email_status, $send_at_ts]);
+                        $stmt = $db->prepare("INSERT INTO announcements (title, slug, summary, content, created_by, is_active, send_email, email_status, send_at, email_subject, email_greeting, email_signoff) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                        $stmt->execute([$title, $slug, $summary, $content, $current_user_id, $is_active, $send_email, $email_status, $send_at_ts, $email_subject, $email_greeting, $email_signoff]);
                     }
                     $announcement_id = $db->lastInsertId();
                     $_SESSION['flash'] = 'Duyuru başarıyla oluşturuldu.';
                 } else {
                     $id = (int)$_POST['id'];
                     if ($has_sources_column) {
-                        $stmt = $db->prepare("UPDATE announcements SET title = ?, slug = ?, summary = ?, content = ?, sources = ?, is_active = ?, send_email = ?, email_status = ?, send_at = ? WHERE id = ?");
-                        $stmt->execute([$title, $slug, $summary, $content, $sources, $is_active, $send_email, $email_status, $send_at_ts, $id]);
+                        $stmt = $db->prepare("UPDATE announcements SET title = ?, slug = ?, summary = ?, content = ?, sources = ?, is_active = ?, send_email = ?, email_status = ?, send_at = ?, email_subject = ?, email_greeting = ?, email_signoff = ? WHERE id = ?");
+                        $stmt->execute([$title, $slug, $summary, $content, $sources, $is_active, $send_email, $email_status, $send_at_ts, $email_subject, $email_greeting, $email_signoff, $id]);
                     } else {
-                        $stmt = $db->prepare("UPDATE announcements SET title = ?, slug = ?, summary = ?, content = ?, is_active = ?, send_email = ?, email_status = ?, send_at = ? WHERE id = ?");
-                        $stmt->execute([$title, $slug, $summary, $content, $is_active, $send_email, $email_status, $send_at_ts, $id]);
+                        $stmt = $db->prepare("UPDATE announcements SET title = ?, slug = ?, summary = ?, content = ?, is_active = ?, send_email = ?, email_status = ?, send_at = ?, email_subject = ?, email_greeting = ?, email_signoff = ? WHERE id = ?");
+                        $stmt->execute([$title, $slug, $summary, $content, $is_active, $send_email, $email_status, $send_at_ts, $email_subject, $email_greeting, $email_signoff, $id]);
                     }
                     $announcement_id = $id;
                     $_SESSION['flash'] = 'Duyuru başarıyla güncellendi.';
@@ -1258,6 +1193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     }
                 }
 
+                unset($_SESSION['announcement_drafts'][$announcement_draft_key]);
                 header('Location: ' . BASE_PATH . '/admin/announcements.php');
                 exit;
             }
@@ -1270,6 +1206,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
         $id = (int)$_POST['id'];
         $db->prepare("DELETE FROM announcements WHERE id = ?")->execute([$id]);
+        unset($_SESSION['announcement_drafts']['u' . $current_user_id . 'a' . $id]);
         $_SESSION['flash'] = 'Duyuru silindi.';
         header('Location: ' . BASE_PATH . '/admin/announcements.php');
         exit;
@@ -1364,44 +1301,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 // Get announcements
 $stmt = $db->query("SELECT a.*, u.username FROM announcements a JOIN users u ON a.created_by = u.id ORDER BY a.created_at DESC");
 $announcements = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-// Get announcement for editing
-$edit_announcement = null;
-if ($action === 'edit' && $announcement_id > 0) {
-    $stmt = $db->prepare("SELECT * FROM announcements WHERE id = ?");
-    $stmt->execute([$announcement_id]);
-    $edit_announcement = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($edit_announcement && !isset($edit_announcement['sources'])) {
-        $edit_announcement['sources'] = '';
-    }
-}
-// Preview data when user requests a preview (server-side, no JS)
-$preview = null;
-
-// Support preview via GET ?action=preview&id=... (preview saved announcement)
-if ($action === 'preview' && $announcement_id > 0) {
-    try {
-        $stmt = $db->prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1");
-        $stmt->execute([$announcement_id]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
-            $preview = $row;
-            if (!isset($preview['sources'])) $preview['sources'] = '';
-            // Populate edit form so template shows preview + form
-            $edit_announcement = $preview;
-            // Treat this as an edit view so the create/edit template branch renders
-            $action = 'edit';
-        } else {
-            $_SESSION['flash_error'] = 'Duyuru bulunamadı.';
-            header('Location: ' . BASE_PATH . '/admin/announcements.php');
-            exit;
-        }
-    } catch (Exception $e) {
-        $_SESSION['flash_error'] = 'Önizleme yüklenirken hata oluştu.';
-        header('Location: ' . BASE_PATH . '/admin/announcements.php');
-        exit;
-    }
-}
 
 // Generate CSRF token for forms
 $csrf_token = generate_csrf_token();
@@ -1558,10 +1457,10 @@ if ($action === 'celebrations') {
             /* Fallback admin styling (applies even if external CSS fails to load) */
             .admin-page { max-width: 1200px; margin: 0 auto; padding: 20px; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
             .page-title { font-size: 28px; margin: 0 0 14px; }
-            a { color: #5a9a3c; text-decoration: none; }
+            a { color: #407b28; text-decoration: none; }
             a:hover { text-decoration: underline; }
             .btn { display: inline-block; padding: 8px 14px; border-radius: 4px; font-weight: 700; text-decoration: none; cursor: pointer; }
-            .btn-approve { background: #5a9a3c; color: #fff !important; }
+            .btn-approve { background: #407b28; color: #fff !important; }
             .btn-cancel { background: #ddd; color: #333; }
             .section { border: 1px solid #e0e0e0; border-radius: 6px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.06); padding: 0; margin-bottom: 22px; }
             .section h2 { margin: 0; padding: 15px 18px; background: #fafafa; border-bottom: 1px solid #e0e0e0; font-size: 16px; }
@@ -1569,7 +1468,7 @@ if ($action === 'celebrations') {
             .admin-table th, .admin-table td { padding: 12px 14px; border-bottom: 1px solid #f0f0f0; }
             .admin-table th { background: #fafafa; text-transform: uppercase; font-size: 12px; color: #666; }
             .badge { display: inline-block; padding: 3px 8px; border-radius: 3px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
-            .badge-premium { background: #5a9a3c; color: #fff; }
+            .badge-premium { background: #407b28; color: #fff; }
             .badge-rookie { background: #fff3cd; color: #856404; }
             .alert { padding: 12px 14px; border-radius: 4px; margin-bottom: 16px; }
             .alert-success { background: #e6ffed; border: 1px solid #a7f0c8; color: #1d6a3f; }
@@ -1618,11 +1517,11 @@ if ($action === 'celebrations') {
                         </div>
                     <?php endif; ?>
 
-                    <form id="announcement-edit-form" method="POST" enctype="multipart/form-data" class="form-padded">
+                    <form id="announcement-edit-form" method="POST" action="<?= htmlspecialchars($editor_url, ENT_QUOTES, 'UTF-8') ?>" enctype="multipart/form-data" class="form-padded">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                         <input type="hidden" name="action" value="<?= $action ?>">
-                        <?php if ($edit_announcement): ?>
-                            <input type="hidden" name="id" value="<?= $edit_announcement['id'] ?>">
+                        <?php if (!empty($edit_announcement['id'])): ?>
+                            <input type="hidden" name="id" value="<?= (int)$edit_announcement['id'] ?>">
                         <?php endif; ?>
 
                         <div class="form-group">
@@ -1640,22 +1539,16 @@ if ($action === 'celebrations') {
                             <label>İçerik (Blog)</label>
                             <textarea name="content" class="form-control" rows="10"><?= $edit_announcement ? htmlspecialchars($edit_announcement['content']) : '' ?></textarea>
                             <small class="helper-text muted">Tam blog içeriği - tıklandığında gösterilecek</small>
+                            <small class="helper-text muted">Görsel ekleme ve site önizlemesi işlemlerinde tüm alanlar oturum taslağında korunur. Kalıcı kayıt için “Taslak Olarak Kaydet” veya “Yayınla” düğmesini kullanın.</small>
                         </div>
 
                         <div class="form-group">
-                            <label>Resim Yükle</label>
-                            <input type="file" name="announcement_image" accept="image/jpeg,image/png,image/gif,image/webp" class="form-control">
-                            <button type="submit" name="upload_image" value="1" class="btn btn-approve" style="margin-top:8px;">📤 Resmi Yükle</button>
-                            <small class="helper-text muted">Yükledikten sonra oluşan kodu içerik alanına yapıştırın: [image]URL[/image]</small>
+                            <label for="announcement-images">Görseller</label>
+                            <input type="hidden" name="MAX_FILE_SIZE" value="<?= 5 * 1024 * 1024 ?>">
+                            <input id="announcement-images" type="file" name="announcement_images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple class="form-control">
+                            <button type="submit" name="upload_image" value="1" class="btn btn-approve" style="margin-top:8px;">📤 Görselleri Metne Ekle</button>
+                            <small class="helper-text muted">Birden fazla JPEG, PNG, GIF veya WebP seçebilirsiniz (her biri en fazla 5 MB). Görseller yazınız silinmeden metnin sonuna [image] kodlarıyla eklenir; kodları istediğiniz yere taşıyabilirsiniz. Önizleme veya kayıt öncesinde seçili görselleri bu düğmeyle ekleyin.</small>
                         </div>
-
-                        <?php if (!empty($announcement_image_upload_snippet)): ?>
-                            <div class="form-group">
-                                <label>Resim Embed Kodu</label>
-                                <textarea readonly class="form-control" rows="2"><?= htmlspecialchars($announcement_image_upload_snippet) ?></textarea>
-                                <small class="helper-text muted">Bu kodu içerik alanına yapıştırarak resmi duyuruya ekleyebilirsiniz.</small>
-                            </div>
-                        <?php endif; ?>
 
                         <div class="form-group">
                             <label>Kaynaklar</label>
@@ -1669,11 +1562,79 @@ if ($action === 'celebrations') {
                         </div>
 
                         <div class="form-group">
+                            <label>E-posta konusu</label>
+                            <input type="text" name="email_subject" class="form-control" maxlength="255" value="<?= htmlspecialchars($edit_announcement['email_subject'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="<?= htmlspecialchars($edit_announcement['title'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                            <small class="helper-text muted">Boş bırakırsanız duyuru başlığı konu olarak kullanılır.</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label>E-posta başlangıç metni (isteğe bağlı)</label>
+                            <textarea name="email_greeting" class="form-control" rows="2"><?= htmlspecialchars($edit_announcement['email_greeting'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
+                            <small class="helper-text muted">Örneğin bir selamlama veya kısa giriş. Boş bırakırsanız otomatik metin eklenmez.</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label>E-posta kapanış metni (isteğe bağlı)</label>
+                            <textarea name="email_signoff" class="form-control" rows="2"><?= htmlspecialchars($edit_announcement['email_signoff'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
+                            <small class="helper-text muted">Örneğin bir imza veya kapanış. Boş bırakırsanız otomatik metin eklenmez.</small>
+                        </div>
+
+                        <fieldset class="announcement-email-controls">
+                            <legend>E-posta önizlemesi ve test</legend>
+                            <p>Formdaki güncel içerik kullanılır; duyuru kaydedilmez veya yayınlanmaz. Test yalnızca <strong><?= htmlspecialchars(ANNOUNCEMENT_EMAIL_TEST_RECIPIENT, ENT_QUOTES, 'UTF-8') ?></strong> adresine gönderilir.</p>
+                            <div class="flex-row">
+                                <button type="submit" name="email_action" value="preview_html" formaction="<?= htmlspecialchars(BASE_PATH . '/admin/announcement_email_preview.php', ENT_QUOTES, 'UTF-8') ?>" formtarget="announcement-email-preview" class="btn btn-approve">E-posta Önizle</button>
+                                <button type="submit" name="email_action" value="preview_text" formaction="<?= htmlspecialchars(BASE_PATH . '/admin/announcement_email_preview.php', ENT_QUOTES, 'UTF-8') ?>" formtarget="announcement-email-preview" class="btn btn-cancel">Düz Metin Önizle</button>
+                                <button type="submit" name="email_action" value="send_test" formaction="<?= htmlspecialchars(BASE_PATH . '/admin/announcement_email_preview.php', ENT_QUOTES, 'UTF-8') ?>" formtarget="announcement-email-test-result" class="btn btn-approve">Test E-postası Gönder</button>
+                            </div>
+                            <p class="helper-text">Testin konu satırına [TEST] eklenir; e-posta gövdesi önizlemeyle aynıdır. Duyuru bağlantısı yayınlandıktan sonra açılır; henüz kaydedilmemiş duyurularda arşiv bağlantısı kullanılır.</p>
+                        </fieldset>
+
+                        <div class="form-group">
                             <label>Gönderim zamanı</label>
-                            <input type="datetime-local" name="send_at" class="form-control" value="<?= isset($edit_announcement['send_at']) ? htmlspecialchars(date('Y-m-d\TH:i', strtotime($edit_announcement['send_at']))) : '' ?>">
+                            <input type="datetime-local" name="send_at" class="form-control" value="<?= !empty($edit_announcement['send_at']) ? htmlspecialchars(date('Y-m-d\TH:i', strtotime($edit_announcement['send_at']))) : '' ?>">
                             <small class="helper-text muted">Boş bırakırsanız hemen kuyruğa eklenir.</small>
                         </div>
 
+                        <div class="form-group">
+                            <label>Biçimlendirme (kısa not)</label>
+                            <pre class="helper-text" style="background:#f5f5f5;border:1px solid #ddd;padding:8px;white-space:pre-wrap;font-family:monospace;font-size:0.9em;">
+[b]Kalın[/b]
+[i]İtalik[/i]
+[h2]Başlık[/h2]
+[link url="https://example.com"]Bağlantı[/link]
+- Liste maddesi
+                            </pre>
+                        </div>
+
+                        <div class="form-group">
+                            <label>
+                                <input type="checkbox" name="is_active" value="1" <?= !$edit_announcement || $edit_announcement['is_active'] ? 'checked' : '' ?>>
+                                Aktif
+                            </label>
+                        </div>
+
+                        <div class="flex-row">
+                            <button type="submit" name="save_as" value="publish" class="btn btn-approve">💾 Yayınla</button>
+                            <button type="submit" name="save_as" value="draft" class="btn btn-cancel">⏳ Taslak Olarak Kaydet</button>
+                            <button type="submit" name="preview" value="1" class="btn btn-approve" style="color:#fff">👁️ Önizle</button>
+                            <button type="submit" name="discard_draft" value="1" formnovalidate class="btn btn-cancel">İptal (oturum taslağını temizle)</button>
+                        </div>
+                    </form>
+
+                    <section class="announcement-email-preview-panel" aria-label="E-posta önizlemesi">
+                        <h2>E-posta Önizlemesi</h2>
+                        <p class="helper-text">Bu görünüm gönderimde kullanılan HTML ve düz metni gösterir. Gelen kutusundaki görünüm e-posta uygulamasına göre değişebilir. İçeriği değiştirdikten sonra önizlemeyi yeniden oluşturun.</p>
+                        <input type="radio" name="email_preview_width" id="announcement-preview-desktop" checked>
+                        <label for="announcement-preview-desktop">Masaüstü (700 px)</label>
+                        <input type="radio" name="email_preview_width" id="announcement-preview-mobile">
+                        <label for="announcement-preview-mobile">Mobil (375 px)</label>
+                        <iframe name="announcement-email-preview" title="Duyuru e-postası önizlemesi" class="announcement-email-preview-frame" sandbox="" referrerpolicy="no-referrer" srcdoc="Formdaki içeriği görmek için E-posta Önizle veya Düz Metin Önizle düğmesine basın."></iframe>
+                        <h2>Test Gönderim Sonucu</h2>
+                        <iframe name="announcement-email-test-result" title="Test e-postası gönderim sonucu" class="announcement-email-test-frame" sandbox="" referrerpolicy="no-referrer" srcdoc="Test gönderim sonucu burada gösterilir. Henüz test e-postası gönderilmedi."></iframe>
+                    </section>
+
+                    <div class="form-padded">
                         <?php if (!empty($edit_announcement['id']) && !empty($edit_announcement['send_email'])): ?>
                         <?php
                             $es = $edit_announcement['email_status'] ?? null;
@@ -1718,33 +1679,7 @@ if ($action === 'celebrations') {
                             </small>
                         </div>
                         <?php endif; ?>
-
-                        <div class="form-group">
-                            <label>Biçimlendirme (kısa not)</label>
-                            <pre class="helper-text" style="background:#f5f5f5;border:1px solid #ddd;padding:8px;white-space:pre-wrap;font-family:monospace;font-size:0.9em;">
-[b]Kalın[/b]
-[i]İtalik[/i]
-[h2]Başlık[/h2]
-[link url="https://example.com"]Bağlantı[/link]
-- Liste maddesi
-                            </pre>
-                        </div>
-
-                        <div class="form-group">
-                            <label>
-                                <input type="checkbox" name="is_active" value="1" <?= !$edit_announcement || $edit_announcement['is_active'] ? 'checked' : '' ?>>
-                                Aktif
-                            </label>
-                        </div>
-
-                        <div class="flex-row">
-                            <button type="submit" name="save_as" value="publish" class="btn btn-approve">💾 Yayınla</button>
-                            <button type="submit" name="save_as" value="draft" class="btn btn-cancel">⏳ Taslak Olarak Kaydet</button>
-                            <button type="submit" name="preview" value="1" class="btn btn-approve" style="color:#fff">👁️ Önizle</button>
-                            <a href="<?= BASE_PATH ?>/admin/announcements.php" class="btn btn-cancel">İptal</a>
-                        </div>
-                    </form>
-
+                    </div>
                 </div>
             <?php else: ?>
                 <!-- List View -->

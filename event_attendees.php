@@ -2,6 +2,30 @@
 require_once __DIR__ . '/includes/header.php';
 $current_user_id = get_current_user_id();
 
+if (!is_admin() && !is_user_premium($current_user_id)) {
+    $events_css_path = __DIR__ . '/assets/css/events.css';
+    $events_ver = file_exists($events_css_path) ? filemtime($events_css_path) : time();
+    ?>
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/events.css?v=<?= $events_ver ?>">
+    <div class="main-container single-column page-events">
+        <main class="content-area form-centered">
+            <div class="events-container">
+                <header class="events-header">
+                    <h1 class="section-title">📅 Etkinlikler</h1>
+                </header>
+                <div class="premium-prompt">
+                    <h2>⭐ Premium Özellik</h2>
+                    <p>Etkinlikleri görmek için premium üye olmalısınız!</p>
+                    <a href="<?= premium_url() ?>">Premium'a Geçin</a>
+                </div>
+            </div>
+        </main>
+    </div>
+    <?php
+    require_once __DIR__ . '/includes/footer.php';
+    exit;
+}
+
 if (empty($_GET['id'])) {
     header('Location: ' . events_url());
     exit;
@@ -24,6 +48,12 @@ if (!$event) {
     exit;
 }
 
+// 301 redirect legacy ?id= URLs to canonical clean URL
+if (empty($_GET['slug']) && function_exists('use_clean_urls') && use_clean_urls() && function_exists('event_attendees_url')) {
+    header('Location: ' . event_attendees_url($eid, $event['title'] ?? ''), true, 301);
+    exit;
+}
+
 $attendees = [];
 $attendees_count = 0;
 try {
@@ -39,28 +69,42 @@ try {
     $attendees_count = 0;
 }
 
-// page CSS already scoped in event-view.css
 $view_css_path = __DIR__ . '/assets/css/event-view.css';
 $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
 ?>
 <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/event-view.css?v=<?= $view_ver ?>">
 <div class="main-container single-column page-event-attendees">
     <main class="content-area form-centered">
-        <article class="card-box padded">
-            <h1>Katılanlar (<?= $attendees_count ?>)</h1>
-            <div class="event-meta">Etkinlik: <strong><?= htmlspecialchars($event['title']) ?></strong> · Oluşturan: @<?= htmlspecialchars($event['creator_username']) ?></div>
+        <article class="event-card detail attendees-card">
+            <div class="event-header">
+                <h1 class="event-title">Katılanlar (<?= $attendees_count ?>)</h1>
+                <?php if (!empty($event['event_date'])): ?>
+                    <div class="event-date">📅 <?= date('d.m.Y H:i', strtotime($event['event_date'])) ?></div>
+                <?php endif; ?>
+            </div>
+
+            <div class="event-meta">
+                <span>Etkinlik: <strong><?= htmlspecialchars($event['title']) ?></strong></span>
+                <?php if (!empty($event['creator_username'])): ?>
+                    <span>Oluşturan: @<?= htmlspecialchars($event['creator_username']) ?></span>
+                <?php endif; ?>
+            </div>
 
             <?php if ($attendees_count === 0): ?>
-                <div class="empty-state" style="margin-top:18px;">Henüz katılımcı yok.</div>
+                <div class="empty-state">Henüz katılımcı yok.</div>
             <?php else: ?>
-                <ul class="attendee-list" style="margin-top:12px;">
+                <ul class="attendee-list">
                     <?php foreach ($attendees as $a): ?>
-                        <li class="attendee-row"><a href="<?= BASE_PATH ?>/profile.php?u=<?= rawurlencode($a['username']) ?>">@<?= htmlspecialchars($a['username']) ?></a></li>
+                        <li class="attendee-row">
+                            <a href="<?= htmlspecialchars(function_exists('profile_url') ? profile_url($a['username']) : (BASE_PATH . '/profile.php?u=' . rawurlencode($a['username']))) ?>">@<?= htmlspecialchars($a['username']) ?></a>
+                        </li>
                     <?php endforeach; ?>
                 </ul>
             <?php endif; ?>
 
-            <div class="back-link" style="margin-top:16px;"><a href="<?= htmlspecialchars(event_view_url($event['id'], $event['title'] ?? '')) ?>">← Etkinlik detayına dön</a></div>
+            <div class="back-link">
+                <a href="<?= htmlspecialchars(event_view_url($event['id'], $event['title'] ?? '')) ?>">← Etkinlik detayına dön</a>
+            </div>
         </article>
     </main>
 </div>

@@ -73,7 +73,7 @@ $back_url = !empty($slug)
 
             <div style="background:#f9f9f9;border:1px solid #e0e0e0;padding:15px;border-radius:3px;margin-bottom:20px;">
                 <div style="margin-bottom:10px;color:#666;font-size:12px;">
-                    <span style="background:#5a9a3c;color:#fff;padding:3px 8px;border-radius:3px;font-weight:600;">#<?= $comment_id ?></span>
+                    <span style="background:#407b28;color:#fff;padding:3px 8px;border-radius:3px;font-weight:600;">#<?= $comment_id ?></span>
                     <span style="margin-left:10px;">@<?= htmlspecialchars($comment['username']) ?></span>
                     <span style="margin-left:10px;color:#999;"><?= format_time($comment['created_at']) ?></span>
                 </div>
