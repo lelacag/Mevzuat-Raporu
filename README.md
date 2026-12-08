@@ -141,6 +141,7 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 
 - Ekim–Aralık dönemindeki uygulama değişikliklerinin anlık görüntüsü.
 - Makaleler, gömülü içerik, bahsetmeler ve grup gönderisi e-postaları.
+- Tahlil sonuçları, taslaklar, görsel paylaşımı ve davet e-postalarında güncellemeler.
 - Profil akışı ve ayarları, erişilebilirlik, görseller ve önbellekleme iyileştirmeleri.
 - Çevrimiçi kullanıcı göstergesi, grup e-postaları ve bahsetmeler için veritabanı geçişleri.
 
@@ -155,7 +156,7 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 - Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri.
 - Kullanıcı onay akışında sistem mesajları.
 
-Sürümler yukarıda yayın tarihine göre sıralanmıştır. `v1.05` ve `v1.06`, ortak bir `main` noktasından oluşturulmuş ayrı anlık görüntülerdir; `v1.05` commit'i `v1.06` geçmişinin doğrudan parçası değildir. Yayınlanmış etiketler kendi tarihî README içeriklerini korur.
+Sürümler yukarıda yayın tarihine göre sıralanmıştır. `v1.05` ve `v1.06`, ortak bir `main` noktasından oluşturulmuş ayrı anlık görüntülerdir; `v1.05` commit'i `v1.06` geçmişinin doğrudan parçası değildir. Her etiket, o sürüme kadar olan sürüm notlarını içerir.
 
 ---
 
