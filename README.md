@@ -129,21 +129,24 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 
 ## Sürüm notları (özet)
 
-**v1.05 — Ekim–Aralık 2026 güncellemeleri:**
+### [v1.05](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.05) — 1 Aralık 2026
 
-- Genel: gönderi, grup, bildirim, profil ve içerik düzenleme akışlarında iyileştirmeler.
-- Kasım: tahlil sonuçları, taslaklar, görsel paylaşımı, davet e-postaları ve çevrimiçi kullanıcı göstergeleri.
-- Aralık: erişilebilirlik menüsü, yazı boyutu ve koyu tema seçenekleri; arayüz ve avatar iyileştirmeleri.
+- Ekim–Aralık dönemindeki uygulama değişikliklerinin anlık görüntüsü.
+- Makaleler, gömülü içerik, bahsetmeler ve grup gönderisi e-postaları.
+- Tahlil sonuçları, taslaklar, görsel paylaşımı ve davet e-postalarında güncellemeler.
+- Profil akışı ve ayarları, erişilebilirlik, görseller ve önbellekleme iyileştirmeleri.
+- Çevrimiçi kullanıcı göstergesi, grup e-postaları ve bahsetmeler için veritabanı geçişleri.
 
-Bu sürüm, üretim kaynaklarının bir anlık görüntüsüdür; geçmişteki ayrı çalışma oturumları Git commit'leri olarak yeniden oluşturulmamıştır.
+### [v1.04](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.04) — 2 Eylül 2026
 
-**v1.1 ve sonrası (geçmiş):**
+- Sunucu uygulama anlık görüntüsü depo geçmişine eklendi ve dosyalar depo köküne taşındı.
+- Türkçe README ve `.gitignore` yolları güncellendi.
+- Önceki mimari, CSRF, güvenlik, performans ve operasyon iyileştirmeleri korundu.
 
-- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri
-- Kullanıcı onay akışında sistem mesajları
-- Mimari iyileştirmeler, CSRF sertleştirme, performans ve operasyon adımları
+### [v1.01](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.01) — 30 Mart 2026
 
-Önceki mimari commit’ler Git geçmişinde durur.
+- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri.
+- Kullanıcı onay akışında sistem mesajları.
 
 ---
 
