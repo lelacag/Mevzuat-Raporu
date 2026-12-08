@@ -129,13 +129,33 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 
 ## Sürüm notları (özet)
 
-**v1.1 ve sonrası (geçmiş):**
+### [v1.06](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.06) — 8 Aralık 2026
 
-- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri
-- Kullanıcı onay akışında sistem mesajları
-- Mimari iyileştirmeler, CSRF sertleştirme, performans ve operasyon adımları
+- Gönderi yeniden paylaşımı, emoji tepkileri ve etkinlik beğenileri.
+- Etkinlik konumu ve tekrarı, profil temaları ve logo süslemeleri.
+- Beş Harf ve Taş Kağıt Makas oyunları, davetler ve ilgili veritabanı geçişleri.
+- Erişilebilirlik, arayüz ve Türkçe NLP iyileştirmeleri; yeni regresyon testleri.
+- Sunucuya özgü geçici dosyalar, kullanıcı verileri ve günlükler yayınlanan anlık görüntüye dahil edilmedi.
 
-Güncel `main` ucu, sunucu tarafındaki uygulama ağacının güncel bir anlık görüntüsünü içerir; önceki mimari commit’ler geçmişte durur.
+### [v1.05](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.05) — 1 Aralık 2026
+
+- Ekim–Aralık dönemindeki uygulama değişikliklerinin anlık görüntüsü.
+- Makaleler, gömülü içerik, bahsetmeler ve grup gönderisi e-postaları.
+- Profil akışı ve ayarları, erişilebilirlik, görseller ve önbellekleme iyileştirmeleri.
+- Çevrimiçi kullanıcı göstergesi, grup e-postaları ve bahsetmeler için veritabanı geçişleri.
+
+### [v1.04](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.04) — 2 Eylül 2026
+
+- Sunucu uygulama anlık görüntüsü depo geçmişine eklendi ve dosyalar depo köküne taşındı.
+- Türkçe README ve `.gitignore` yolları güncellendi.
+- Önceki mimari, CSRF, güvenlik, performans ve operasyon iyileştirmeleri korundu.
+
+### [v1.01](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.01) — 30 Mart 2026
+
+- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri.
+- Kullanıcı onay akışında sistem mesajları.
+
+Sürümler yukarıda yayın tarihine göre sıralanmıştır. `v1.05` ve `v1.06`, ortak bir `main` noktasından oluşturulmuş ayrı anlık görüntülerdir; `v1.05` commit'i `v1.06` geçmişinin doğrudan parçası değildir. Yayınlanmış etiketler kendi tarihî README içeriklerini korur.
 
 ---
 
