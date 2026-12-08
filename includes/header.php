@@ -319,6 +319,9 @@ if (isset($prepare_head_pagination)) {
     $profile_css_ver = file_exists($profile_css_path) ? filemtime($profile_css_path) : time();
     ?>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/main.css?v=<?= $main_css_ver ?>">
+    <?php if (COMPOSER_CREATE_MENU_ENABLED): ?>
+        <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/composer-create-menu.css?v=<?= filemtime(__DIR__ . '/../assets/css/composer-create-menu.css') ?>">
+    <?php endif; ?>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/icons.css?v=<?= file_exists(__DIR__ . '/../assets/css/icons.css') ? filemtime(__DIR__ . '/../assets/css/icons.css') : time() ?>">
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/profile.css?v=<?= $profile_css_ver ?>">
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/post_comment.css?v=<?= filemtime(__DIR__ . '/../assets/css/post_comment.css') ?>">

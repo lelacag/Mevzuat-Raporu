@@ -24,6 +24,12 @@
       <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>
     </g>
   </symbol>
+  <symbol id="content-types" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 3h11l4 4v14H4zM15 3v4h4M7 10h9M7 13h5M7 19h11"/>
+      <path d="M8 18v-2m4 2v-4m4 4v-3"/>
+    </g>
+  </symbol>
   <symbol id="poll" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 20V10h4v10m2 0V4h4v16m2 0v-7h4v7M2 20h20"/>

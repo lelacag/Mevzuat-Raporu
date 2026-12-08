@@ -104,6 +104,8 @@ define('DB_PASS', getenv('DB_PASS') ?: ''); // MUST be set via .env or environme
 
 // Constants
 define('MAX_POST_LENGTH', 500);
+// Set COMPOSER_CREATE_MENU_ENABLED=0 to restore the previous standalone creation icons.
+define('COMPOSER_CREATE_MENU_ENABLED', getenv('COMPOSER_CREATE_MENU_ENABLED') !== '0');
 // BASE_PATH: the URL path where the app is hosted (e.g. '/textsocialmedia').
 // On this development box we serve the app at the webserver root
 // (no subdirectory), so use an empty string.  You can override via

@@ -541,15 +541,17 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
                         <button type="submit" name="insert_type" value="link" class="btn-small composer-tool" title="Link" aria-label="Link"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#link"></use></svg></button>
                         <button type="submit" name="insert_type" value="spoiler" class="btn-small composer-tool" title="Ekstra (Spoiler / Referans)" aria-label="Ekstra (Spoiler / Referans)"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#extra"></use></svg></button>
                         <button type="submit" name="insert_type" value="kod" class="btn-small composer-tool" title="Kod" aria-label="Kod"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#code"></use></svg></button>
+                        <?php
+                            $composer_create_menu_urls = [
+                                'poll' => BASE_PATH . '/anket/olustur?slug=' . urlencode($slug),
+                                'quiz' => BASE_PATH . '/tahlil/olustur?slug=' . urlencode($slug),
+                                'journal' => BASE_PATH . '/gunluk/olustur?slug=' . urlencode($slug),
+                            ];
+                            $composer_create_menu_restricted = is_user_creation_restricted($user_id);
+                            include __DIR__ . '/templates/composer-content-menu.php';
+                        ?>
                         <?php if (!is_user_creation_restricted($user_id)): ?>
-                            <a href="<?= BASE_PATH ?>/anket/olustur?slug=<?= urlencode($slug) ?>" class="btn-small composer-tool" title="Anket" aria-label="Anket"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></a>
-                            <a href="<?= BASE_PATH ?>/tahlil/olustur?slug=<?= urlencode($slug) ?>" class="btn-small composer-tool" title="Tahlil" aria-label="Tahlil"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></a>
-                            <a href="<?= BASE_PATH ?>/gunluk/olustur?slug=<?= urlencode($slug) ?>" class="btn-small composer-tool" title="Günlük" aria-label="Günlük"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></a>
                             <a href="<?= BASE_PATH ?>/fotograf-yukle?context=group&group_id=<?= (int)$group['id'] ?>" class="btn-small composer-tool" title="Fotoğraf" aria-label="Fotoğraf"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#photo"></use></svg></a>
-                        <?php else: ?>
-                            <button type="button" class="btn-small composer-tool muted" disabled title="Anket — Yeni hesaplar için devre dışı" aria-label="Anket — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></button>
-                            <button type="button" class="btn-small composer-tool muted" disabled title="Tahlil — Yeni hesaplar için devre dışı" aria-label="Tahlil — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></button>
-                            <button type="button" class="btn-small composer-tool muted" disabled title="Günlük — Yeni hesaplar için devre dışı" aria-label="Günlük — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></button>
                         <?php endif; ?>
                     </div>
                     <div class="composer-primary-actions">
