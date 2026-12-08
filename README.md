@@ -129,13 +129,16 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 
 ## Sürüm notları (özet)
 
-**v1.1 ve sonrası (geçmiş):**
+### [v1.04](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.04) — 2 Eylül 2026
 
-- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri
-- Kullanıcı onay akışında sistem mesajları
-- Mimari iyileştirmeler, CSRF sertleştirme, performans ve operasyon adımları
+- Sunucu uygulama anlık görüntüsü depo geçmişine eklendi ve dosyalar depo köküne taşındı.
+- Türkçe README ve `.gitignore` yolları güncellendi.
+- Önceki mimari, CSRF, güvenlik, performans ve operasyon iyileştirmeleri korundu.
 
-Güncel `main` ucu, sunucu tarafındaki uygulama ağacının güncel bir anlık görüntüsünü içerir; önceki mimari commit’ler geçmişte durur.
+### [v1.01](https://github.com/lelacag/Mevzuat-Raporu/tree/v1.01) — 30 Mart 2026
+
+- Kalıcı sistem kullanıcısı ve otomatik karşılama / bildirim tetikleyicileri.
+- Kullanıcı onay akışında sistem mesajları.
 
 ---
 
