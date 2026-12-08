@@ -54,7 +54,7 @@ if (!empty($_FILES['image']['name'])) {
     $maxBytes = 3 * 1024 * 1024;
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $mime = finfo_file($finfo, $f['tmp_name']);
-    finfo_close($finfo);
+    unset($finfo);
     if (!in_array($mime, $allowed)) {
         $_SESSION['flash_error'] = 'Sadece JPG/PNG/GIF desteklenir.';
         error_log('[event_update] invalid mime ' . $mime . ' for user=' . get_current_user_id());
@@ -95,9 +95,8 @@ if (!empty($_FILES['image']['name'])) {
         }
     }
 
-    $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-    $safe = preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($f['name'], PATHINFO_FILENAME));
-    $filename = $safe . '_' . time() . '.' . $ext;
+    $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif'];
+    $filename = bin2hex(random_bytes(16)) . '.' . $extensions[$mime];
     $dest = $uploadDir . '/' . $filename;
 
     if (!move_uploaded_file($f['tmp_name'], $dest)) {

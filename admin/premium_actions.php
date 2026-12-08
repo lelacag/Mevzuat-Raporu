@@ -80,9 +80,15 @@ try {
         $stmt = $db->prepare("UPDATE premium_subscriptions SET status = 'cancelled', end_date = ? WHERE id = ?");
         $stmt->execute([$end, $id]);
 
-        // Optionally demote user (we'll leave role as-is but clear premium flags)
-        $stmt = $db->prepare("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?");
-        $stmt->execute([$sub['user_id']]);
+        // Clear premium flags and custom premium badge privileges
+        if (function_exists('clear_user_premium_privileges')) {
+            clear_user_premium_privileges((int) $sub['user_id']);
+        } else {
+            $stmt = $db->prepare("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?");
+            $stmt->execute([$sub['user_id']]);
+            $stmt = $db->prepare("UPDATE user_custom_badges SET status = 'rejected' WHERE user_id = ? AND status IN ('approved', 'pending')");
+            $stmt->execute([$sub['user_id']]);
+        }
 
         $_SESSION['flash'] = 'Subscription cancelled.';
     }

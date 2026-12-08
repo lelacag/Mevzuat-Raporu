@@ -7,6 +7,7 @@
  * When we're ready to re-enable paid subscriptions this file will resume
  * showing plans; until then we redirect visitors back to the home page.
  */
+$extra_stylesheets = ['premium.css'];
 require_once __DIR__ . '/includes/header.php';
 
 // temporarily disable real premium page – change to true when payments active
@@ -48,8 +49,6 @@ if ($user_id) {
     }
 }
 ?>
-
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/premium.css">
 
 <?php
 // Confirmation flow for immediate cancel (no-JS friendly)

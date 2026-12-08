@@ -30,7 +30,11 @@ try {
     if (!$sub) {
         // Nothing to cancel; demote user just in case their premium flag still set
         $db->beginTransaction();
-        query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+        if (function_exists('clear_user_premium_privileges')) {
+            clear_user_premium_privileges($user_id);
+        } else {
+            query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+        }
         $db->commit();
 
         $_SESSION['flash'] = 'Aboneliğiniz bulunamadı veya zaten iptal edilmiş.';
@@ -60,9 +64,13 @@ try {
             $stmt2 = $db->prepare("UPDATE premium_subscriptions SET status = ?, end_date = ? WHERE id = ?");
             $stmt2->execute([$new_status, $end_date, $sub['id']]);
 
-            // If immediate, demote user now
+            // If immediate, demote user now (including custom premium badge)
             if ($new_status === 'cancelled') {
-                query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+                if (function_exists('clear_user_premium_privileges')) {
+                    clear_user_premium_privileges($user_id);
+                } else {
+                    query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+                }
             }
             $db->commit();
 
@@ -76,7 +84,11 @@ try {
     $db->beginTransaction();
     $stmt3 = $db->prepare("UPDATE premium_subscriptions SET status = 'cancelled' WHERE id = ?");
     $stmt3->execute([$sub['id']]);
-    query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+    if (function_exists('clear_user_premium_privileges')) {
+        clear_user_premium_privileges($user_id);
+    } else {
+        query("UPDATE users SET is_premium = 0, premium_until = NULL WHERE id = ?", [$user_id]);
+    }
     $db->commit();
 
     $_SESSION['flash'] = 'Aboneliğiniz iptal edildi.';

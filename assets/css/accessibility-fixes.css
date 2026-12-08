@@ -1,0 +1,377 @@
+.logo-version,
+.landing-logo .logo-version {
+    color: #595959;
+    opacity: 1;
+}
+
+.landing-search-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.landing-search-form .search-bar {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.landing-search-form .search-submit {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border: 1px solid #315b21;
+    border-radius: 5px;
+    background: #315b21;
+    color: #fff;
+    cursor: pointer;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .site-name,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .page-landing-basic .guest-title,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .page-landing-basic .tab-link.active,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-username,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .group-post-label,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-image-link,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-content a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-tag-link,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-embed-username,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-embed-link,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-embed-title,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .policy-body a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .sec-content a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-settings-container .back-link,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-settings-container .settings-tab:not(.active),
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .header-account-panel a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .test-result .small a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-reshare-banner a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .article-card-more a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .sidebar-section .text-right a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .page-index .timeline-tabs .tab-link.active,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .poll-result-row--voted .poll-result-text,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .poll-voted-check,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card .post-action {
+    color: #304f20;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-nav-item,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .reshare-menu .reshare-menu-item,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .share-menu .share-menu-action,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .footer-text a {
+    color: #304f20;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation > .tag-nav-item:hover,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation > .tag-nav-item.active {
+    background: #315b21;
+    color: #fff;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item:hover {
+    color: #304f20;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tahlil-card-badge,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-sent,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-time,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-edited,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-image-meta,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-image-date,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-embed-time,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .test-edited,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-tag.tag-inline,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .sidebar-list a,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .sidebar-section.invite .sidebar-note,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .sidebar-section .sidebar-note,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .page-favorites .muted,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-settings-container .muted,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .settings-subtitle,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .badge-preview-label,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .password-settings-required,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .password-settings-hint,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .password-settings-footer,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .announcement-date.muted,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .announcement-text,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .article-card-subtitle,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .footer-note,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .poll-result-stats,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .post-card-reshare-banner,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .page-index .timeline-tabs .tab-link:not(.active),
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .groups-layout .group-stats td,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .groups-layout .sidebar-note,
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .groups-layout .muted {
+    color: #4d4d4d;
+}
+
+.profile-summary .profile-meta,
+.profile-summary .stat {
+    color: #4d4d4d;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-settings-container .danger-heading {
+    color: #594100;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-settings-container .profile-settings-danger {
+    color: #912022;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .groups-layout .group-avatar-fallback {
+    color: #304f20;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .profile-sidebar-more {
+    color: #304f20;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .post-tag.tag-inline,
+html.accessibility-dark:not(.accessibility-dark-contrast) .profile-settings-container .muted,
+html.accessibility-dark:not(.accessibility-dark-contrast) .announcement-date.muted,
+html.accessibility-dark:not(.accessibility-dark-contrast) .post-card-reshare-banner,
+html.accessibility-dark:not(.accessibility-dark-contrast) .post-card-edited,
+html.accessibility-dark:not(.accessibility-dark-contrast) .post-embed-time {
+    color: #595959;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .groups-layout .group-avatar-fallback {
+    color: #376522;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item {
+    color: #376522;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tab-active {
+    background: #315b21;
+    color: #fff;
+}
+
+.page-landing-basic .post-card-content a,
+.page-landing-basic .post-card a.post-card-image-link {
+    text-decoration: underline;
+}
+
+.post-card .badge-tier,
+.post-card .badge-rookie {
+    background: #315b21;
+    color: #fff;
+}
+
+.page-landing-basic .landing-header-right .btn-primary,
+.page-landing-basic .join-actions-register .btn-post,
+.page-landing-basic .post-card .btn-post,
+.sidebar-section.invite .invite-btn,
+.tag-navigation > .tag-label,
+.tag-navigation .tag-item .insert-tag,
+.post-form .btn-post,
+.poll-test-management-btn,
+.page-landing-basic .footer-actions .btn-join {
+    background: linear-gradient(to bottom, #315b21, #27491b) !important;
+    color: #fff !important;
+}
+
+.page-landing-basic .landing-header-right .btn-primary:hover,
+.page-landing-basic .join-actions-register .btn-post:hover,
+.page-landing-basic .post-card .btn-post:hover,
+.sidebar-section.invite .invite-btn:hover,
+.tag-navigation .tag-item .insert-tag:hover,
+.post-form .btn-post:hover,
+.poll-test-management-btn:hover,
+.page-landing-basic .footer-actions .btn-join:hover {
+    background: linear-gradient(to bottom, #27491b, #1d3915) !important;
+}
+
+.tab-link.muted,
+.muted.small {
+    color: #595959;
+    opacity: 1;
+}
+
+.post-card .post-card-image-meta,
+.post-card .post-card-image-date,
+.post-card .test-sent {
+    color: #595959;
+}
+
+.custom-badge.custom-badge-green,
+.custom-badge.custom-badge-blue,
+.custom-badge.custom-badge-red,
+.custom-badge.custom-badge-orange,
+.custom-badge.custom-badge-turquoise,
+.custom-badge.custom-badge-orangered,
+.badge-pill.color-2ecc71,
+.badge-pill.color-3498db,
+.badge-pill.color-e74c3c,
+.badge-pill.color-f39c12,
+.badge-pill.color-1abc9c,
+.badge-pill.color-e67e22 {
+    color: #111;
+}
+
+.custom-badge.custom-badge-blue,
+.badge-pill.color-3498db {
+    background: #46a8e8;
+}
+
+.custom-badge.custom-badge-red,
+.badge-pill.color-e74c3c {
+    background: #f5796f;
+}
+
+.custom-badge.custom-badge-purple,
+.badge-pill.color-9b59b6 {
+    background: #704082;
+    color: #fff;
+}
+
+.custom-badge.custom-badge-orangered,
+.badge-pill.color-e67e22 {
+    color: #000;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-green,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-2ecc71 {
+    background: #a4f6b9;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-blue,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-3498db {
+    background: #85d0ff;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-red,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-e74c3c {
+    background: #ffb1a9;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-orange,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-f39c12 {
+    background: #ffd384;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-turquoise,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-1abc9c {
+    background: #a1f2df;
+}
+
+html.accessibility-dark:not(.accessibility-dark-contrast) .custom-badge.custom-badge-orangered,
+html.accessibility-dark:not(.accessibility-dark-contrast) .badge-pill.color-e67e22 {
+    background: #ffca9e;
+}
+
+.post-card a.post-card-username,
+.post-card a.group-post-label,
+.post-card a.post-card-image-link,
+.post-card .post-card-content a,
+.post-card-reshare-banner a,
+.test-result .small a,
+.article-card-more a,
+.sidebar-section .text-right a,
+.header-account-panel a,
+.profile-summary .profile-feed-link,
+.profile-summary a.stat,
+.policy-body a,
+.sec-content a,
+.footer-text a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+html.accessibility-dark-contrast body :is(code, pre, kbd, samp) {
+    background-color: var(--accessibility-surface, #121212) !important;
+    color: var(--accessibility-text, #fff) !important;
+    border-color: var(--accessibility-border, #bfbfbf) !important;
+}
+
+.post-card .post-card-author-details > a.post-card-username,
+.post-card .post-card-author-details > a.group-post-label {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 3px 4px;
+}
+
+/* Safari 13 does not reliably honor flex centering on summary elements. */
+.accessibility-trigger {
+    box-sizing: border-box;
+    display: block;
+    padding: 7px;
+}
+
+.accessibility-trigger > .accessibility-icon {
+    display: block;
+}
+
+@supports not (aspect-ratio: 1) {
+    .avatar-frame-online::after {
+        width: 12px;
+        height: 12px;
+    }
+}
+
+/* Preserve spacing in Safari 13, which supports grid gaps but not flex gaps. */
+.accessibility-size-controls,
+.accessibility-theme,
+.accessibility-option-label,
+.accessibility-options button,
+.landing-header .landing-header-right {
+    gap: 0;
+}
+
+.accessibility-size-controls > button + button,
+.accessibility-option-state,
+.landing-header-right > * + * {
+    margin-left: 8px;
+}
+
+.accessibility-theme > .accessibility-control-icon,
+.accessibility-option-label > .accessibility-control-icon {
+    margin-right: 8px;
+}
+
+.page-landing-basic .guest-title {
+    font-size: clamp(1rem, 3.4vw, 1.875rem);
+    line-height: 1.25;
+}
+
+.page-landing-basic .guest-landing {
+    margin-bottom: 0;
+}
+
+.page-landing-basic .guest-text {
+    color: #595959;
+    font-size: 1rem;
+    line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+    .page-landing-basic .guest-title {
+        font-size: clamp(1rem, 3.4vw, 1.25rem);
+        white-space: nowrap;
+    }
+}
+
+@media (max-width: 425px) {
+    .page-landing-basic .guest-title {
+        white-space: normal;
+    }
+}
+
+@supports not selector(:is(*)) {
+    body.login-page .content-container {
+        width: 100%;
+        max-width: 460px;
+        min-width: 0;
+    }
+
+    .login-page .content-container .login-card {
+        width: 100% !important;
+    }
+
+    .accessibility-title,
+    .accessibility-label,
+    .accessibility-option-label > span {
+        overflow-wrap: break-word;
+        word-break: break-word;
+    }
+}

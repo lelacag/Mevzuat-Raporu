@@ -99,9 +99,9 @@ try {
             <div class="sidebar-title">Gönderi Bilgisi</div>
             <div style="padding:10px;font-size:11px;color:#666;">
                 <p style="margin-bottom:8px;"><strong>Yazar:</strong> @<?= htmlspecialchars($post['username']) ?></p>
-                <p style="margin-bottom:8px;"><strong>Tarih:</strong> <?= format_time($post['created_at']) ?></p>
+                <p style="margin-bottom:8px;"><strong>Tarih:</strong> <?= format_time(function_exists('schedule_post_display_time') ? schedule_post_display_time($post) : $post['created_at']) ?></p>
                 <p style="margin-bottom:8px;"><strong>Beğeni:</strong> <?= $post['likes_count'] ?? 0 ?></p>
-                <p style="margin-bottom:8px;"><strong>Anket:</strong> <a href="<?= BASE_PATH ?>/search.php?view=user_polls&username=<?= rawurlencode($post['username']) ?>"><?= $polls_count ?></a></p>
+                <p style="margin-bottom:8px;"><strong>Anket:</strong> <a href="<?= htmlspecialchars(user_content_search_url($post['username'], 'user_polls'), ENT_QUOTES, 'UTF-8') ?>"><?= $polls_count ?></a></p>
                 <p><strong>Yanıt:</strong> <?= (int)($total_replies ?? count($replies)) ?></p>
             </div>
         </div>

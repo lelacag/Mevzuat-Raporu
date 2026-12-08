@@ -1,0 +1,435 @@
+/* Events Page - Responsive, tidy layout */
+.events-container {
+    position: relative;
+    max-width: 560px; /* center page at 560px as requested */
+    margin: 0 auto;
+    display: block;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+/* Ensure event detail and list use the same centered width */
+.main-container.single-column .content-area {
+    max-width: 560px !important;
+    margin: 0 auto !important;
+    box-sizing: border-box !important;
+}
+
+/* Stronger specificity to override other layout rules when needed */
+.main-container.single-column .content-area .events-container {
+    max-width: 560px !important;
+    margin: 0 auto !important;
+    box-sizing: border-box !important;
+}
+
+.events-grid {
+    display: grid;
+    grid-template-columns: 1fr; /* single-column within the centered 560px container */
+    gap: 20px;
+    justify-items: stretch;
+}
+
+@media (max-width: 900px) {
+    .events-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:16px; }
+}
+
+@media (max-width: 520px) {
+    .events-grid { grid-template-columns: 1fr; gap:12px; }
+}
+
+/* Ensure events container stays a single column list; remove accidental grid layout */
+.events-container { display:block; }
+
+
+.event-card {
+    background: white;
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+    border-left: 4px solid transparent;
+    text-align: left; /* left-align text for readability */
+    display:flex;
+    flex-direction:column;
+    align-items:flex-start;
+    justify-content:flex-start;
+    min-height: 140px;
+    transition: transform 150ms ease, box-shadow 150ms ease;
+    width: 100%;
+    max-width: 100%; /* allow cards to fill the 560px container */
+}
+
+.post-card.post-card-legacy.event-post-card .post-card-content { margin:0 !important; padding:14px 16px; }
+.event-post-card .event-title { margin:0 0 14px; color:#333; font-size:18px; font-weight:700; line-height:1.4; overflow-wrap:anywhere; }
+.event-post-card .event-title a { color: inherit; text-decoration: none; }
+.event-post-card .event-title a:hover { text-decoration: underline; }
+.event-post-card .event-title-row { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; margin-bottom:14px; }
+.event-post-card .event-title-row .event-title { flex:1 1 180px; min-width:0; margin:0; }
+.event-post-card .event-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 20px; margin:0 0 16px; padding:12px 0; border-top:1px solid #e5e5e5; border-bottom:1px solid #e5e5e5; }
+.event-post-card .event-facts > div { min-width:0; }
+.event-post-card .event-facts dt { margin:0 0 3px; color:#777; font-size:12px; font-weight:400; line-height:1.4; }
+.event-post-card .event-facts dd { margin:0; color:#444; font-size:13px; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
+.event-post-card .event-facts .event-fact-location { grid-column:1 / -1; }
+.event-post-card .event-location-map { margin:0 0 16px; }
+.event-post-card .event-location-map iframe { display:block; width:100%; height:240px; box-sizing:border-box; border:1px solid #ddd; border-radius:4px; background:#f7f7f7; }
+.event-post-card .event-location-map > a { display:inline-block; margin-top:6px; color:#407b28; font-size:12px; }
+.event-post-card .event-description { margin:0; color:#444; font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
+.event-post-card .event-description p { margin:0 0 12px; }
+.event-post-card .event-description p:last-child { margin-bottom:0; }
+.event-post-card .event-capacity { margin: 6px 0; color: #777; font-size: 12px; }
+.event-post-card .event-cover { margin-top: 10px; }
+.event-post-card .event-cover img { display:block; width:100%; height:auto; max-height:300px; object-fit:cover; }
+.events-grid { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+
+.event-card.past {
+    opacity: 0.8;
+    border-left-color: #cfcfcf;
+}
+
+.event-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.event-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #222;
+    margin: 0;
+}
+
+.event-date {
+    background: #2e7d32;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.event-card.past .event-date {
+    background: #888;
+}
+
+.event-description {
+    color: #444;
+    line-height: 1.5;
+    margin: 8px 0 0;
+}
+
+.event-meta {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #777;
+}
+
+.events-header { margin-bottom: 8px; }
+.events-section { margin-bottom: 22px; }
+.page-events .events-title-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:24px 0 14px; padding-bottom:8px; border-bottom:1px solid #f3f3f3; }
+.page-events .events-title-row .section-title { flex:1 1 120px; min-width:0; margin:0; padding:0; border:0; }
+.page-events .events-view-nav { display:flex; flex:0 1 auto; max-width:100%; margin:0 0 0 auto; }
+.page-events .events-side-frame { position:static; width:auto; margin:0; }
+.page-events .events-side-frame .sidebar-section { margin:0; }
+.events-home-layout .events-container { max-width:none; margin:0; padding:0; min-width:0; }
+.events-home-layout .events-title-row { margin-left:12px; margin-right:12px; }
+.events-home-layout > .events-main-column { min-width:0; }
+.page-events .events-archive-link { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; max-width:100%; padding:6px 8px; border:1px solid #3e7729; border-radius:3px; background:linear-gradient(to bottom,#315b21,#27491b); color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 0 #397326; text-shadow:0 -1px 0 rgba(42,91,28,.7); font-size:12px; line-height:20px; text-decoration:none; }
+.page-events .events-archive-link:hover { background:linear-gradient(to bottom,#27491b,#1d3915); color:#fff; text-decoration:none; }
+.page-events .events-archive-link:focus-visible { outline:2px solid #666; outline-offset:3px; }
+.page-events .events-empty-notice { margin:0; padding:8px 0; color:#4d4d4d; font-size:13px; line-height:1.5; }
+.page-events .events-empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:240px; padding:24px 12px; box-sizing:border-box; text-align:center; }
+.page-events .events-empty-icon { display:block; width:64px; height:64px; flex:0 0 64px; margin-bottom:12px; color:#407b28; }
+.page-events .events-month-calendar { position:relative; display:block; width:132px; height:132px; flex:0 0 132px; margin-bottom:12px; color:#407b28; font-style:normal; }
+.page-events .events-month-icon { display:block; width:132px; height:132px; }
+.page-events .events-calendar-month { position:absolute; top:65px; left:18px; right:18px; color:#304f20; font-size:16px; font-weight:700; line-height:22px; text-align:center; }
+.page-events .events-calendar-year { position:absolute; top:89px; left:18px; right:18px; color:#4d4d4d; font-size:12px; line-height:18px; text-align:center; }
+
+.event-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 6px 22px rgba(0,0,0,0.08);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.section-title {
+    font-size: 20px;
+    margin: 24px 0 14px;
+    color: #222;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #f3f3f3;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 30px 12px;
+    color: #999;
+}
+
+/* Attendee list styles for event detail */
+.attendees-section { margin-top: 14px; }
+.attendee-list { list-style: none; padding: 0; margin: 0; }
+.attendee-row { display:flex; gap:10px; align-items:center; padding:10px; border-radius:8px; background:#fbfbfb; border:1px solid #f0f0f0; }
+.attendee-row code { background: #fff; padding: 2px 6px; border-radius:4px; border:1px solid #eee; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace; }
+.attendee-row + .attendee-row { margin-top:8px; }
+
+/* Event comments */
+.event-comment { background: #fff; border:1px solid #eee; padding:10px; border-radius:8px; }
+.event-comment-body { white-space:pre-wrap; }
+.comment-form textarea { width:100%; min-height:72px; }
+.comment-form .form-actions { margin-top:8px; }
+
+/* Event updates (postcard style) */
+.event-updates { margin-top:18px; }
+.postcard { background:#fff; border:1px solid #eee; border-radius:10px; padding:12px; box-shadow:0 6px 18px rgba(0,0,0,0.03); margin-bottom:16px; display:flex; gap:12px; align-items:flex-start; }
+.postcard-image img { width:220px; max-height:160px; object-fit:cover; border-radius:8px; display:block; }
+.postcard-body { flex:1; }
+.postcard-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.postcard-title { font-weight:800; color:#222; font-size:16px; }
+.postcard-meta { color:#7a7a7a; font-size:12px; margin-top:4px; }
+.postcard-content { margin-top:10px; color:#333; line-height:1.5; }
+.postcard-actions { margin-top:10px; display:flex; gap:8px; align-items:center; }
+.postcard .btn { padding:6px 10px; font-size:13px; }
+
+.update-edit-form textarea { width:100%; min-height:64px; }
+
+/* Comments & attendees pagination controls */
+.pager { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.pager .page-btn { padding:6px 10px; border:1px solid #e6e6e6; background:#fff; border-radius:4px; cursor:pointer; text-decoration:none; color:#2e7d32; }
+.pager .page-info { color:#777; font-size:12px; }
+
+/* Comment styling */
+.comments-section { background:transparent; padding:0; }
+.comment-form textarea { width:100%; min-height:72px; }
+.comments-list .event-comment { margin-bottom:10px; }
+
+/* Make attendees list look cleaner */
+.attendee-list { padding-left:18px; margin-top:8px; }
+.attendee-row a { color:#2e7d32; text-decoration:none; font-weight:700; }
+
+/* Strong page-specific widths (enforced) */
+/* Allow page-level targeting whether the `page-events` class is on <body> or on the .main-container element */
+body.page-events .main-container.single-column,
+body.page-events .main-container.single-column .content-area.form-centered,
+.main-container.page-events.single-column,
+.main-container.page-events.single-column > .content-area.form-centered {
+    display:block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+@media (min-width: 720px) {
+    /* Force the center column on events pages to 560px regardless of other rules */
+    body.page-events .content-area.form-centered,
+    .main-container.page-events > .content-area.form-centered {
+        max-width: 560px !important;
+        width: 560px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        box-sizing: border-box !important;
+        min-width: 560px !important; /* prevent collapse */
+    }
+
+    /* Make the event card visually larger and postcard-like */
+    .page-events .event-card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.06);
+        border: 1px solid #f0f0f0;
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .page-events .event-header .event-title { font-size:20px; }
+    .page-events .event-description { font-size:15px; color:#444; }
+}
+
+
+
+/* Ensure attendees & comments use full width inside the card */
+.event-card .attendee-list, .event-card .comments-list { width: 100%; }
+
+/* Front-page small updates widget */
+.event-updates-widget { background: #fff; border:1px solid #eee; padding:12px; border-radius:8px; }
+.event-updates-widget .updates-grid { display:flex; gap:12px; flex-wrap:wrap; }
+.update-card { display:flex; gap:10px; align-items:flex-start; width:100%; max-width:100%; border-bottom:1px solid #f3f3f3; padding:8px 0; }
+.update-thumb img { width:64px; height:48px; object-fit:cover; border-radius:6px; }
+.update-event-title { font-weight:700; display:block; color:#2e7d32; }
+.update-meta { font-size:12px; color:#666; margin-top:6px; }
+
+
+
+/* Stronger desktop width enforcement for event pages (avoid accidental overrides) */
+@media (min-width: 720px) {
+    .main-container.single-column .content-area,
+    .content-area.form-centered { /* extra specificity for safety */
+        max-width: 560px !important;
+        width: 560px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        box-sizing: border-box !important;
+    }
+}
+
+/* Events page: one centered column, no implicit empty left track */
+body.page-events .main-container.single-column,
+.main-container.page-events.single-column {
+    width: 100% !important;
+    max-width: 1000px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    justify-items: center !important;
+}
+
+body.page-events .main-container.single-column > .content-area,
+body.page-events .main-container.single-column > .content-area.form-centered,
+body.page-events .main-container.single-column > .content-wrapper,
+.main-container.page-events.single-column > .content-area,
+.main-container.page-events.single-column > .content-area.form-centered,
+.main-container.page-events.single-column > .content-wrapper,
+body.page-events .content-area.form-centered {
+    grid-column: 1 / -1 !important;
+    justify-self: center !important;
+    max-width: 560px !important;
+    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    box-sizing: border-box !important;
+}
+
+@media (min-width: 720px) {
+    body.page-events .main-container > .content-area.form-centered,
+    .main-container.page-events > .content-area.form-centered,
+    body.page-events .content-area.form-centered {
+        width: 560px !important;
+    }
+}
+
+/* Premium gate prompt (also used when events.css is loaded on the locked view) */
+.premium-prompt {
+    margin: 24px auto;
+    max-width: 560px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 40px 24px;
+    background: linear-gradient(135deg, #315b21 0%, #27491b 100%);
+    border-radius: 12px;
+    color: #fff;
+    box-sizing: border-box;
+    box-shadow: 0 8px 24px rgba(46, 125, 50, 0.18);
+}
+
+.premium-prompt h2 { margin: 0 0 12px; color: #fff; font-size: 22px; }
+.premium-prompt p { margin: 0 0 20px; font-size: 15px; color: #fff; line-height: 1.5; }
+.premium-prompt a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 28px;
+    background: #fff;
+    color: #304f20;
+    font-weight: 700;
+    text-decoration: none;
+    border-radius: 999px;
+}
+.premium-prompt a:hover { opacity: 0.92; }
+
+.page-events .page-title,
+.page-events .section-title {
+    text-align: left;
+}
+
+.page-events .events-header {
+    text-align: left;
+    margin-bottom: 16px;
+}
+
+.page-events .events-header .section-title {
+    margin: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+    font-size: 22px;
+    line-height: 1.3;
+}
+
+.page-events .events-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.page-events .btn-add-event {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 14px;
+    background: #2e7d32;
+    color: #fff !important;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none !important;
+    border-radius: 999px;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(46, 125, 50, 0.2);
+    transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+.page-events .btn-add-event:hover {
+    background: #1b5e20;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(46, 125, 50, 0.28);
+}
+
+.page-events .events-section {
+    margin-top: 4px;
+    margin-bottom: 0;
+}
+
+.page-events .event-title a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.page-events .event-title a:hover {
+    color: #2e7d32;
+    text-decoration: underline;
+}
+
+.page-events .event-header {
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.page-events .events-error {
+    background: #fff4e6;
+    border: 1px solid #ffd8a8;
+    padding: 10px 12px;
+    margin: 0 0 14px;
+    border-radius: 8px;
+    color: #8a4b00;
+}
+
+.page-events .section-subtitle {
+    text-align: left;
+    color: #666;
+    margin: 0 0 8px;
+}
+
+.page-events .empty-state .btn-add-event {
+    margin-top: 8px;
+}
+
+.premium-star { color: #ffd700; }

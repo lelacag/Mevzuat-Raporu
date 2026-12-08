@@ -18,7 +18,7 @@ require_once __DIR__ . '/includes/header.php';
 .sec-table thead tr{background:#ddeeff}
 .sec-row-alt{background:#f0f7ff}
 .sec-block-footer{margin-top:10px;margin-bottom:0}
-.sec-footer-note{margin-top:28px;font-size:12px;color:#888}
+.sec-footer-note{margin-top:28px;font-size:12px;color:#4d4d4d}
 .sec-back-link{margin-top:16px}
 </style>
 

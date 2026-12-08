@@ -140,7 +140,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if (empty($errors)) {
-                    $res = update_poll($user_id, $edit_poll_id, $title, $content, $uniq_opts);
+                    $mentions = mention_resolution_enabled() ? confirm_mention_request($content) : null;
+                    $res = update_poll($user_id, $edit_poll_id, $title, $content, $uniq_opts, $mentions);
                     if (isset($res['error'])) {
                         switch ($res['error']) {
                             case 'need_two_options':
@@ -204,9 +205,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $errors[] = 'Bu gruba gönderi göndermek için üye olmalısınız.';
                     } else {
                         // Insert group post
-                        $stmt = $pdo->prepare("INSERT INTO group_posts (group_id, user_id, content) VALUES (?, ?, ?)");
-                        $stmt->execute([$group['id'], $user_id, $content]);
-                        $group_post_id = (int)$pdo->lastInsertId();
+                        $mentions = mention_resolution_enabled() ? confirm_mention_request($content) : null;
+                        if ($mentions !== null) {
+                            $pdo->beginTransaction();
+                        }
+                        try {
+                            $stmt = $pdo->prepare("INSERT INTO group_posts (group_id, user_id, content) VALUES (?, ?, ?)");
+                            $stmt->execute([$group['id'], $user_id, $content]);
+                            $group_post_id = (int)$pdo->lastInsertId();
+                            if ($mentions !== null) {
+                                save_mention_resolution($pdo, 'group_post', $group_post_id, $content, $mentions);
+                                $pdo->commit();
+                            }
+                        } catch (Throwable $e) {
+                            if ($pdo->inTransaction()) $pdo->rollBack();
+                            throw $e;
+                        }
                         // Use the Açıklama content as the poll title (first 200 chars) when title not provided
                         $title_to_use = mb_substr(trim($content), 0, 200);
                         $res = create_poll($user_id, $title_to_use, null, $group_post_id, $opts);
@@ -237,6 +251,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                         } else {
                             // Redirect to SEO-friendly poll URL
+                            if ($mentions !== null) {
+                                try {
+                                    notify_confirmed_mentions($mentions, $user_id, 'group',
+                                        group_post_url($group['slug'], $group_post_id), $group['id'], !empty($group['is_private']));
+                                } catch (Throwable $e) {
+                                    error_log('group poll mention notification: ' . $e->getMessage());
+                                    $_SESSION['flash_error'] = 'Bahsetme bildirimi gönderilemedi.';
+                                }
+                            }
+                            enqueue_group_post_emails($group_post_id);
                             $poll_id = (int)($res['id'] ?? 0);
                             $slug = $res['slug'] ?? generate_slug($title) . '-' . $poll_id;
                             $_SESSION['flash'] = 'Anket oluşturuldu.';
@@ -246,7 +270,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 } else {
                     // regular post with poll attached
-                    $resPost = create_post($user_id, $content);
+                    $mention_confirmation = prepare_post_mention_confirmation($content);
+                    $resPost = create_post($user_id, $content, null, null, $mention_confirmation);
                     if (!is_array($resPost) || !isset($resPost['id'])) {
                         error_log('poll.php: create_post unexpected return: ' . var_export($resPost, true));
                         $errors[] = 'Gönderi oluşturulamadı.';
@@ -304,7 +329,7 @@ if (empty($options)) {
 }
 
 ?>
-<div class="main-container">
+<div class="main-container poll-editor-layout">
     <aside class="sidebar sidebar-left">
         <a href="<?= BASE_PATH ?>/anasayfa" class="btn btn-primary">← Geri Dön</a>
     </aside>

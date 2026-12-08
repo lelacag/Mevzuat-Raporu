@@ -24,7 +24,7 @@ $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : '
 
 // compute last-modified + etag for this user's feed
 try {
-    $lmStmt = $pdo->prepare("SELECT MAX(created_at) AS lm, COUNT(*) AS c FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL AND user_id = ?");
+    $lmStmt = $pdo->prepare("SELECT MAX(created_at) AS lm, COUNT(*) AS c FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL AND user_id = ? AND (scheduled_at IS NULL OR scheduled_at <= UTC_TIMESTAMP())");
     $lmStmt->execute([$user['id']]);
     $lmRow = $lmStmt->fetch(PDO::FETCH_ASSOC);
     $lastModifiedUser = $lmRow && $lmRow['lm'] ? gmdate('D, d M Y H:i:s', strtotime($lmRow['lm'])) . ' GMT' : gmdate('D, d M Y H:i:s') . ' GMT';
@@ -66,7 +66,7 @@ echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
   <ttl>1</ttl>
 <?php
 try {
-    $stmt = $pdo->prepare("SELECT p.id, p.content, p.created_at FROM posts p WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND p.user_id = ? ORDER BY p.created_at DESC LIMIT 50");
+    $stmt = $pdo->prepare("SELECT p.id, p.content, p.created_at FROM posts p WHERE p.parent_id IS NULL AND p.deleted_at IS NULL AND p.user_id = ? AND (p.scheduled_at IS NULL OR p.scheduled_at <= UTC_TIMESTAMP()) ORDER BY p.created_at DESC LIMIT 50");
     $stmt->execute([$user['id']]);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $rel = get_post_url($row['id'], $user['username']);
@@ -80,7 +80,7 @@ try {
         $excerpt = trim(strip_tags(mb_substr($row['content'], 0, 80)));
         if ($excerpt === '') $excerpt = 'Post';
         $title = $user['username'] . ': ' . $excerpt;
-        $content_html = render_rich_text($row['content']);
+        $content_html = render_rich_text($row['content'], content_mention_resolution('post', $row['id'], $row['content']));
         // extract hashtags for <category> elements
         preg_match_all('/#([\p{L}0-9_\-]+)/u', $row['content'], $tagMatches);
         $tags = array_map(function($t){ return mb_strtolower($t, 'UTF-8'); }, $tagMatches[1] ?? []);

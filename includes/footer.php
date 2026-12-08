@@ -1,14 +1,10 @@
 <?php /* EN + TR comments used. */ ?>
-    <!-- Cookie Notice -->
-    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/cookie-notice.css">
-    <?php include __DIR__ . '/cookie-notice.php'; ?>
-
     <!-- Footer -->
     <footer class="footer-container">
         <div class="footer-content">
             <div class="footer-links">
                 <a href="<?= rules_url() ?>"><?= t('rules_and_terms') ?></a>
-                <a href="<?= privacy_url() ?>">Gizlilik</a>
+                <a href="<?= privacy_url() ?>" rel="privacy-policy">Gizlilik Politikası (Privacy Policy)</a>
                 <a href="<?= BASE_PATH ?>/guvenlik-merkezi">Güvenlik</a>
                 <a href="<?= kvkk_url() ?>">KVKK</a>
                 <a href="<?= cookie_policy_url() ?>">Çerezler</a>
@@ -19,7 +15,7 @@
                 <?php endif; ?>
             </div>
             <div class="footer-text">
-                &copy; <?= date('Y') ?> <?= SITE_NAME ?> açık kaynaklı özgür bir platformdur. Kaynak kodları yakın zamanda erişime açılacaktır.
+                &copy; <?= date('Y') ?> <?= SITE_NAME ?> açık kaynaklı özgür bir platformdur. Kaynak kodlarına buradan erişebilirsiniz: <a href="https://github.com/lelacag/Mevzuat-Raporu" target="_blank">GitHub</a>.
             </div>
         </div>
     </footer>
@@ -42,7 +38,7 @@
                 $frag = '#' . $frag;
             }
             if (strpos($url, '?') !== false) {
-                $new = $url . '&sid=' . $sid . $frag;
+                $new = $url . '&amp;sid=' . $sid . $frag;
             } else {
                 $new = $url . '?sid=' . $sid . $frag;
             }
@@ -61,14 +57,14 @@
                 $quote = $am[1];
                 $action = $am[2];
                 if (!preg_match('/^(https?:|mailto:|tel:|#)/i', $action)) {
-                    $sep = (strpos($action, '?') !== false) ? '&' : '?';
+                    $sep = (strpos($action, '?') !== false) ? '&amp;' : '?';
                     $newAction = $action . $sep . 'sid=' . $sid;
                     $attrs = str_replace($am[0], 'action=' . $quote . $newAction . $quote, $attrs);
                 }
             } else {
                 // No action attribute; add one that preserves sid on submit by using the current path
                 $req_path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-                $attrs .= ' action="' . $req_path . '?sid=' . $sid . '"';
+                $attrs .= ' action="' . htmlspecialchars($req_path, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '?sid=' . $sid . '"';
             }
             return '<form' . $attrs . '><input type="hidden" name="sid" value="' . $sid . '">';
         }, $html);

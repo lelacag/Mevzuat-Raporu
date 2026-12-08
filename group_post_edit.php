@@ -38,9 +38,22 @@ if ($post['user_id'] != $user_id) {
     header("Location: " . BASE_PATH . "/g/" . urlencode($slug));
     exit;
 }
+
+$edit_content = (string)$post['content'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['insert_type'])) {
+    require_csrf();
+    if ((int)($_POST['post_id'] ?? 0) === (int)$post_id) {
+        $edit_content = append_rich_text_marker(
+            (string)($_POST['content'] ?? $edit_content),
+            (string)$_POST['insert_type'],
+            $_POST
+        );
+    }
+}
+$rich_text_toolbar_action = group_edit_post_url($slug, $post_id);
 ?>
 
-<div class="main-container">
+<div class="main-container post-editor-layout">
     <!-- Left Sidebar -->
     <aside class="sidebar sidebar-left">
         <div class="sidebar-section">
@@ -100,14 +113,15 @@ if ($post['user_id'] != $user_id) {
                     $edit_post_limit = function_exists('get_user_post_limit') ? get_user_post_limit($user_id) : MAX_POST_LENGTH;
                     $edit_textarea_attrs = $edit_post_limit > 0 ? ' maxlength="' . (int)$edit_post_limit . '"' : '';
                 ?>
-                <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"<?= $edit_textarea_attrs ?>><?= htmlspecialchars($post['content']) ?></textarea>
+                <?php include __DIR__ . '/templates/rich-text-toolbar.php'; ?>
+                <textarea name="content" id="content" rows="8" required placeholder="Gönderinizi buraya yazın..." class="input-full textarea-large"<?= $edit_textarea_attrs ?>><?= htmlspecialchars($edit_content) ?></textarea>
                 
                 <div class="post-form-actions">
                     <span class="char-count">
                         <?php if ($edit_post_limit == 0): ?>
-                            <?= mb_strlen($post['content']) ?> karakter · Sınırsız (Premium)
+                            <?= mb_strlen($edit_content) ?> karakter · Sınırsız (Premium)
                         <?php else: ?>
-                            <?= mb_strlen($post['content']) ?> / <?= (int)$edit_post_limit ?> karakter
+                            <?= mb_strlen($edit_content) ?> / <?= (int)$edit_post_limit ?> karakter
                         <?php endif; ?>
                     </span>
                     <div class="flex-row">

@@ -1,13 +1,34 @@
+# Mevzuat Raporu front controller
+# Copy to .htaccess on the server (do not commit production secrets here).
+# All non-file/non-dir requests go through dispatch.php
+
 RewriteEngine On
 RewriteBase /
 
-# Example Apache rewrite configuration for a local PHP app.
-# Rename this file to .htaccess and adjust the rules to match your environment.
+# Enforce encrypted transport at the origin.
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
 
 Options -Indexes
 
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^ index.php [QSA,L]
+# Production PHP-FPM pool: upload_max_filesize=8M and post_max_size=32M.
+# FastCGI also requires virtual-host request-body filtering for a hard limit.
+LimitRequestBody 33554432
 
-# Add custom rules for your deployment as needed.
+<FilesMatch "^\.env(\..*)?$|^\.user\.ini$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    # Public embeds opt into external framing with their own CSP.
+    Header always set X-Frame-Options "SAMEORIGIN" "expr=%{REQUEST_URI} != '/embed.php'"
+</IfModule>
+
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+RewriteRule ^ dispatch.php [QSA,L]

@@ -13,6 +13,12 @@ if (!is_logged_in()) {
     echo http_build_query(['success' => '0', 'error' => 'Authentication required']);
     exit;
 }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    http_response_code(405);
+    exit('POST required');
+}
+require_csrf();
 
 $data = $_POST;
 $user_id = $_SESSION['user_id'];
@@ -48,15 +54,22 @@ try {
     if (isset($data['posts']) && is_array($data['posts'])) {
         foreach ($data['posts'] as $post) {
             try {
+                $existingStmt = $pdo->prepare('SELECT id, user_id, district_id FROM district_posts WHERE post_uuid = ? FOR UPDATE');
+                $existingStmt->execute([$post['uuid']]);
+                $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+                if ($existing && ((int)$existing['user_id'] !== (int)$user_id || (int)$existing['district_id'] !== $district_id)) {
+                    throw new DomainException('Post ownership conflict');
+                }
+                if ($existing) {
+                    $stmt = $pdo->prepare('UPDATE district_posts SET content = ?, media_url = ?, synced_at = NOW(), is_synced = 1 WHERE id = ? AND user_id = ? AND district_id = ?');
+                    $stmt->execute([$post['content'], $post['media_url'] ?? null, $existing['id'], $user_id, $district_id]);
+                    $synced_posts[] = ['uuid' => $post['uuid'], 'server_id' => $existing['id'], 'synced_at' => time()];
+                    continue;
+                }
                 $stmt = $pdo->prepare("
                     INSERT INTO district_posts 
                     (post_uuid, district_id, user_id, content, media_url, created_at_device, is_synced, synced_at)
                     VALUES (?, ?, ?, ?, ?, FROM_UNIXTIME(?), 1, NOW())
-                    ON DUPLICATE KEY UPDATE 
-                        content = VALUES(content),
-                        media_url = VALUES(media_url),
-                        synced_at = NOW(),
-                        is_synced = 1
                 ");
                 
                 $stmt->execute([
@@ -81,7 +94,8 @@ try {
                     'synced_at' => time()
                 ];
             } catch (PDOException $e) {
-                $errors[] = "Post {$post['uuid']}: " . $e->getMessage();
+                error_log('[DISTRICT_SYNC] Post database error: ' . $e->getMessage());
+                $errors[] = 'Post synchronization failed';
             }
         }
     }
@@ -91,9 +105,12 @@ try {
         foreach ($data['likes'] as $like) {
             try {
                 // Find local post ID by UUID
-                $postStmt = $pdo->prepare("SELECT id FROM district_posts WHERE post_uuid = ?");
-                $postStmt->execute([$like['post_uuid']]);
+                $postStmt = $pdo->prepare("SELECT id FROM district_posts WHERE post_uuid = ? AND district_id = ? AND is_deleted = 0 FOR UPDATE");
+                $postStmt->execute([$like['post_uuid'], $district_id]);
                 $localPost = $postStmt->fetch();
+                if (!$localPost) {
+                    throw new DomainException('Like target is outside the authorized district');
+                }
                 
                 if ($localPost) {
                     $stmt = $pdo->prepare("
@@ -111,7 +128,8 @@ try {
                     ]);
                 }
             } catch (PDOException $e) {
-                $errors[] = "Like {$like['uuid']}: " . $e->getMessage();
+                error_log('[DISTRICT_SYNC] Like database error: ' . $e->getMessage());
+                $errors[] = 'Like synchronization failed';
             }
         }
     }
@@ -120,18 +138,29 @@ try {
     if (isset($data['comments']) && is_array($data['comments'])) {
         foreach ($data['comments'] as $comment) {
             try {
-                $postStmt = $pdo->prepare("SELECT id FROM district_posts WHERE post_uuid = ?");
-                $postStmt->execute([$comment['post_uuid']]);
+                $postStmt = $pdo->prepare("SELECT id FROM district_posts WHERE post_uuid = ? AND district_id = ? AND is_deleted = 0 FOR UPDATE");
+                $postStmt->execute([$comment['post_uuid'], $district_id]);
                 $localPost = $postStmt->fetch();
+                if (!$localPost) {
+                    throw new DomainException('Comment target is outside the authorized district');
+                }
+                $existingStmt = $pdo->prepare('SELECT id, user_id, district_post_id FROM district_comments WHERE comment_uuid = ? FOR UPDATE');
+                $existingStmt->execute([$comment['uuid']]);
+                $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+                if ($existing && ((int)$existing['user_id'] !== (int)$user_id || (int)$existing['district_post_id'] !== (int)$localPost['id'])) {
+                    throw new DomainException('Comment ownership conflict');
+                }
+                if ($existing) {
+                    $stmt = $pdo->prepare('UPDATE district_comments SET content = ?, synced_at = NOW() WHERE id = ? AND user_id = ? AND district_post_id = ?');
+                    $stmt->execute([$comment['content'], $existing['id'], $user_id, $localPost['id']]);
+                    continue;
+                }
                 
                 if ($localPost) {
                     $stmt = $pdo->prepare("
                         INSERT INTO district_comments 
                         (comment_uuid, district_post_id, user_id, content, created_at_device, is_synced, synced_at)
                         VALUES (?, ?, ?, ?, FROM_UNIXTIME(?), 1, NOW())
-                        ON DUPLICATE KEY UPDATE 
-                            content = VALUES(content),
-                            synced_at = NOW()
                     ");
                     
                     $stmt->execute([
@@ -143,7 +172,8 @@ try {
                     ]);
                 }
             } catch (PDOException $e) {
-                $errors[] = "Comment {$comment['uuid']}: " . $e->getMessage();
+                error_log('[DISTRICT_SYNC] Comment database error: ' . $e->getMessage());
+                $errors[] = 'Comment synchronization failed';
             }
         }
     }
@@ -168,7 +198,8 @@ try {
                 
                 $synced_actions[] = $action['type'];
             } catch (PDOException $e) {
-                $errors[] = "Action {$action['type']}: " . $e->getMessage();
+                error_log('[DISTRICT_SYNC] Action database error: ' . $e->getMessage());
+                $errors[] = 'Action synchronization failed';
             }
         }
     }
@@ -183,8 +214,14 @@ try {
         'timestamp' => time(),
     ]);
     
-} catch (Exception $e) {
+} catch (DomainException $e) {
     $pdo->rollBack();
+    error_log('[DISTRICT_SYNC] Rejected ownership or district conflict');
+    http_response_code(403);
+    echo http_build_query(['success' => '0', 'error' => 'Ownership or district conflict']);
+} catch (Throwable $e) {
+    $pdo->rollBack();
+    error_log('[DISTRICT_SYNC] Sync failed: ' . $e->getMessage());
     http_response_code(500);
-    echo http_build_query(['success' => '0', 'error' => 'Sync failed: ' . $e->getMessage()]);
+    echo http_build_query(['success' => '0', 'error' => 'Sync failed']);
 }

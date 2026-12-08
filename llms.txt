@@ -1,0 +1,15 @@
+# Mevzuat Raporu
+
+> İçerik paylaşmak, topluluklarda buluşmak ve etkinlikleri takip etmek için gizliliğe önem veren bir sosyal ağ.
+
+Mevzuat Raporu, Türkiye'de kullanıcıların gönderi paylaşabildiği, topluluklara katılabildiği ve etkinlikleri takip edebildiği açık kaynaklı bir sosyal platformdur. Bu bağlantılar kamuya açık sayfalara yöneliktir; kullanıcı hesapları ve özel topluluk içerikleri burada listelenmez.
+
+## Kamuya Açık Sayfalar
+
+- [Ana Sayfa](https://www.mevzuatraporu.com/): Konukların görebildiği herkese açık akış.
+- [Topluluklar](https://www.mevzuatraporu.com/topluluklar): Toplulukları keşfetme ve katılma.
+- [Etkinlikler](https://www.mevzuatraporu.com/etkinlikler): Etkinlikleri görüntüleme.
+- [Kurallar ve Kullanım Şartları](https://www.mevzuatraporu.com/kurallar-sartlar): Platform kuralları ve kullanım şartları.
+- [Gizlilik Politikası](https://www.mevzuatraporu.com/gizlilik): Kişisel verilerin işlenmesine ilişkin bilgiler.
+- [KVKK Bilgilendirmesi](https://www.mevzuatraporu.com/kvkk/): Kişisel verilerin korunmasına ilişkin bilgilendirme.
+- [Çerez Politikası](https://www.mevzuatraporu.com/cerezler): Çerez kullanımı hakkında bilgi.

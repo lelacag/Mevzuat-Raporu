@@ -1,4 +1,5 @@
 <?php /* EN + TR comments used. */
+$extra_stylesheets = ['users.css'];
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/functions.php';
@@ -13,8 +14,6 @@ if (!$user_id) {
 $suggestions = get_friend_suggestions($user_id, 50);
 
 ?>
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/users.css">
-
 <div class="main-container single-column">
     <main class="content-area">
         <h1 class="section-title">📋 Önerilen kullanıcılar</h1>
@@ -27,13 +26,14 @@ $suggestions = get_friend_suggestions($user_id, 50);
                 <?php foreach ($suggestions as $s): ?>
                     <?php $su = get_user($s['id']); // small user fetch for bio/premium ?>
                     <div class="user-card">
-                        <div class="user-info" style="width:100%;">
-                            <?php if (!empty($s['is_online'])): ?>
-                                <div class="user-online"><div class="online-dot"></div><div class="online-text">Çevrimiçi</div></div>
+                        <span class="suggestion-avatar-wrap">
+                            <?= render_user_avatar($su ?: $s, 56, 'active-user-avatar', false, true) ?>
+                            <?php if (function_exists('is_user_premium') && is_user_premium($s['id'] ?? 0)): ?>
+                                <span class="premium-star" role="img" aria-label="Premium">⭐</span>
                             <?php endif; ?>
-
+                        </span>
+                        <div class="user-info" style="width:100%;">
                             <a class="username" href="<?= profile_url($s['username']) ?>">@<?= htmlspecialchars($s['username']) ?></a>
-                            <?php if (!empty($su['is_premium'])): ?><span class="premium-star">⭐</span><?php endif; ?>
                             <div class="bio"><?= htmlspecialchars(mb_strimwidth($su['bio'] ?? $s['reason'], 0, 120, '...')) ?></div>
                         </div>
 
@@ -46,7 +46,6 @@ $suggestions = get_friend_suggestions($user_id, 50);
                             </form>
                         </div>
 
-                        <div class="last-activity">Son aktif: <?= $s['last_activity'] ? htmlspecialchars(date('d.m.Y H:i', strtotime($s['last_activity']))) : 'bilinmiyor' ?></div>
                     </div>
                 <?php endforeach; ?>
             </div>

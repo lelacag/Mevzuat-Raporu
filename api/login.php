@@ -148,6 +148,10 @@ if ($login_result === true) {
     } elseif ($error === 'email_not_verified') {
         $_SESSION['login_error'] = 'Lütfen e-postanızı doğrulayın.';
         error_log('Login failed (email not verified) for ' . $username . ' from ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+    } elseif ($error === 'too_many_attempts') {
+        $mins = max(1, (int)ceil(((int)($login_result['retry_after'] ?? LOGIN_LOCKOUT_TIME)) / 60));
+        $_SESSION['login_error'] = 'Çok fazla başarısız giriş denemesi. Lütfen yaklaşık ' . $mins . ' dakika sonra tekrar deneyin. Doğru şifre kiliti açar.';
+        error_log('Login failed (rate limited) for ' . $username . ' from ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     } else {
         $_SESSION['login_error'] = 'Giriş başarısız oldu.';
         error_log('Login failed (other error) for ' . $username . ' result: ' . print_r($login_result, true));

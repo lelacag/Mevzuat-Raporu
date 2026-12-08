@@ -1,0 +1,3 @@
+ALTER TABLE events
+    ADD COLUMN latitude DECIMAL(9,7) NULL,
+    ADD COLUMN longitude DECIMAL(10,7) NULL;

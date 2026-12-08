@@ -81,13 +81,16 @@ function get_user_group_posts($user_id, $limit = 50, $viewer_id = null) {
         JOIN groups_table gt ON gp.group_id = gt.id
         LEFT JOIN user_images ui ON gp.image_id = ui.id
         WHERE gp.user_id = ?
-        ORDER BY gp.created_at DESC
+        ORDER BY CASE WHEN gp.scheduled_at IS NOT NULL AND gp.scheduled_at <= UTC_TIMESTAMP() THEN gp.scheduled_at ELSE gp.created_at END DESC, gp.id DESC
         LIMIT ?
     ", [$viewer_id ?? 0, $user_id, $limit]);
     $rows = $stmt->fetchAll();
     foreach ($rows as &$r) {
         if (function_exists('get_poll_for_group_post')) {
             $r['poll'] = get_poll_for_group_post($r['id']);
+        }
+        if (function_exists('get_article_for_group_post')) {
+            $r['article'] = get_article_for_group_post($r['id']);
         }
         if (!empty($r['image_id'])) {
             $r['image'] = [

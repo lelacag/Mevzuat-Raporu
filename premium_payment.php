@@ -1,4 +1,5 @@
 <?php
+$extra_stylesheets = ['premium.css'];
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/stripe.php';
 
@@ -37,8 +38,6 @@ $selected_price = $prices[$plan];
 $selected_name = $plan_names[$plan];
 $user = get_user($user_id);
 ?>
-
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/premium.css">
 
 <div class="main-container single-column">
     <main class="content-area">

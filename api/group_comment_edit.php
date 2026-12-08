@@ -67,7 +67,26 @@ $censored = censor_bad_words($content);
 $filtered_content = $censored['clean'];
 
 // Update comment
-$stmt = query("UPDATE group_post_comments SET content = ?, updated_at = NOW() WHERE id = ?", [$filtered_content, $comment_id]);
+$mentions = mention_resolution_enabled() ? confirm_mention_request($filtered_content) : null;
+$pdo = db_connect();
+try {
+    if ($mentions !== null) {
+        $pdo->beginTransaction();
+    }
+    query("UPDATE group_post_comments SET content = ?, updated_at = NOW() WHERE id = ?", [$filtered_content, $comment_id]);
+    if ($mentions !== null) {
+        save_mention_resolution($pdo, 'group_comment', $comment_id, $filtered_content, $mentions);
+        $pdo->commit();
+    }
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('group_comment_edit: ' . $e->getMessage());
+    $_SESSION['flash_error'] = 'Yorum güncellenemedi';
+    header('Location: ' . BASE_PATH . '/group_comment_edit.php?id=' . $comment_id . '&post_id=' . $post_id);
+    exit;
+}
 
 $_SESSION['flash'] = 'Yorumunuz güncellendi';
 header('Location: ' . BASE_PATH . '/group_post.php?id=' . $post_id);

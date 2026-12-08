@@ -31,6 +31,42 @@ mysql -u root -p database < modules/sms/migrations/add_sms_support.sql
 - [Installation Guide](sms/INSTALLATION.md)
 - [Turkish Providers Guide](../docs/SMS_TURKISH_PROVIDERS.md)
 
+## Core Social Image Helper
+
+`social_images.php` uses PHP Imagick to render 1200x630 JPEG sharing cards,
+smaller than 5 MB. Photos are enlarged and centre-cropped to fill the card without
+white padding; originals are not modified.
+`social_image_url(123)` generates `/social-images/social-v2/123.jpg`. This
+versioned JPEG route runs through `photo_img.php`, with the same visibility
+checks as the original image and private/no-store caching. The older
+`/social-images/social-v1/123.jpg` and `photo_img.php?id=123&preview=social-v1`
+URLs remain supported and also render full-bleed cards.
+Post, public-group, article, and individual photo pages use this route in their
+Open Graph and X metadata, including the actual 1200x630 dimensions and JPEG type.
+Articles use the first non-deleted image, matching their displayed cover.
+Pages without a photo retain the branded PNG fallback. Regular image and
+download URLs continue serving the original.
+
+Social crawlers receive no permission bypass: private, unpublished, unapproved,
+and deleted content must pass the same access checks as a logged-out visitor.
+Changing metadata does not purge X or LinkedIn caches, and adding a query
+parameter to a page URL does not guarantee that an existing card will refresh.
+
+Run `php tools/test_social_images.php` and `php tools/test_content_visibility.php`
+to check image output and access rules.
+
+## Thread Reply Notifications
+
+`notifications.php` notifies the root author and earlier participants throughout a
+post's reply tree, including nested branches. Each participant receives at most
+one notification per new reply; the reply author and deleted or unpublished
+contributions are excluded. Pending suspicious-content replies are notified when
+either review approval action releases them. Links open the root thread at the
+new reply, and email delivery continues to respect each recipient's preferences.
+Existing replies are not backfilled automatically.
+
+Run `php tools/test_thread_notifications.php` for isolated in-memory regressions.
+
 ## Creating New Modules
 
 To create a new optional module:

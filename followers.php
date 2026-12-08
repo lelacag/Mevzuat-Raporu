@@ -70,21 +70,21 @@ try {
                 </p>
                 
                 <div class="profile-stats">
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_posts&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_posts'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $posts_count ?></span>
                         <span class="stat-label">Gonderi</span>
                     </a>
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_polls&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_polls'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $polls_count ?></span>
                         <span class="stat-label">Anket</span>
                     </a>
                     <a href="<?= followers_url($profile_user['username']) ?>" class="stat active">
                         <span class="stat-value"><?= $followers_count ?></span>
-                        <span class="stat-label">Takipci</span>
+                        <span class="stat-label">Kuyrukta</span>
                     </a>
                     <a href="<?= following_url($profile_user['username']) ?>" class="stat">
                         <span class="stat-value"><?= $following_count ?></span>
-                        <span class="stat-label">Takip</span>
+                        <span class="stat-label">Kuyruktaki</span>
                     </a>
                 </div>
             </div>
@@ -102,6 +102,7 @@ try {
                 <ul class="users-list">
                     <?php foreach ($followers as $follower): ?>
                         <li class="user-item">
+                            <?= render_user_avatar($follower, 40, 'user-avatar') ?>
                             <div class="user-info">
                                 <a href="<?= profile_url($follower['username']) ?>" class="user-username">
                                     @<?= htmlspecialchars($follower['username']) ?>

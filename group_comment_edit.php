@@ -44,7 +44,7 @@ if ($comment['user_id'] != $user_id) {
 $slug = $comment['slug'];
 ?>
 
-<div class="main-container single-column">
+<div class="main-container single-column post-editor-layout">
     <main class="content-area form-centered">
         <h1 class="section-title">✏️ Yorumu Düzenle</h1>
 
@@ -65,7 +65,7 @@ $slug = $comment['slug'];
                 
                 <div style="padding:15px;background:#f9f9f9;border-radius:3px;margin-bottom:15px;border:1px solid #e0e0e0;">
                     <div style="margin-bottom:10px;color:#666;font-size:12px;">
-                        <span style="background:#5a9a3c;color:#fff;padding:3px 8px;border-radius:3px;font-weight:600;">#<?= $comment_id ?></span>
+                        <span class="badge-pill color-2ecc71">#<?= $comment_id ?></span>
                         <span style="margin-left:10px;">@<?= htmlspecialchars($comment['username']) ?></span>
                     </div>
                 </div>

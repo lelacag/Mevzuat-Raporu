@@ -69,21 +69,60 @@ if ($user_id) {
 
 <div class="main-container groups-layout">
     <!-- Left Sidebar -->
-    <aside class="sidebar sidebar-left">
-        <?php if ($user_id): ?>
-        <div class="sidebar-section">
-            <a href="groups_create.php" class="btn-join-group full-width text-center">
-                + Topluluk Oluştur
-            </a>
+    <aside class="sidebar sidebar-left sidebar-card">
+        <div class="sidebar-section mb-12">
+            <div class="sidebar-section-title">Gezinti</div>
+            <?php
+                $groups_link = BASE_PATH . (use_clean_urls() ? '/topluluklar' : '/groups.php');
+                $events_link = events_url();
+                $unread_notif_count = $user_id ? get_unread_count($user_id) : 0;
+            ?>
+            <ul class="side-menu no-margin">
+                <?php if ($user_id): ?>
+                    <li><a href="<?= home_url() ?>"><span class="menu-icon icon-home" aria-hidden="true"></span>Ana Sayfa</a></li>
+                    <li><a href="<?= search_url() ?>"><span class="menu-icon icon-search" aria-hidden="true"></span>Ara</a></li>
+                    <li>
+                        <a href="<?= notification_url() ?>"><span class="menu-icon icon-bell" aria-hidden="true"></span>Bildirimler</a>
+                        <?php if ($unread_notif_count > 0): ?>
+                            <span class="badge red"><?= $unread_notif_count ?></span>
+                        <?php endif; ?>
+                    </li>
+                    <li><a href="<?= $groups_link ?>"><span class="menu-icon icon-users" aria-hidden="true"></span>Topluluklar</a></li>
+                    <li><a href="<?= $events_link ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
+                    <li><a href="<?= BASE_PATH ?>/tas-kagit-makas"><span class="menu-icon icon-rock-paper-scissors" aria-hidden="true"></span>Taş, Kâğıt, Makas</a><?php require __DIR__ . '/templates/rps-navigation-badge.php'; ?></li>
+                    <li><a href="<?= favorites_url() ?>"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
+                    <li><a href="<?= profile_url($current_user['username']) ?>"><span class="menu-icon icon-user" aria-hidden="true"></span>Profil</a></li>
+                    <li><a href="<?= settings_url() ?>"><span class="menu-icon icon-settings" aria-hidden="true"></span>Ayarlar</a></li>
+                <?php else: ?>
+                    <li><a href="<?= home_url() ?>"><span class="menu-icon icon-home" aria-hidden="true"></span>Ana Sayfa</a></li>
+                    <li><a href="<?= $groups_link ?>"><span class="menu-icon icon-users" aria-hidden="true"></span>Topluluklar</a></li>
+                    <li><a href="<?= $events_link ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
+                    <li><a href="<?= BASE_PATH ?>/tas-kagit-makas"><span class="menu-icon icon-rock-paper-scissors" aria-hidden="true"></span>Taş, Kâğıt, Makas</a></li>
+                    <li><a href="<?= BASE_PATH ?>/giris"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
+                <?php endif; ?>
+            </ul>
         </div>
-        <?php endif; ?>
+        <div class="sidebar-section invite">
+            <div class="sidebar-section-title">Davet</div>
+            <div class="sidebar-note padded">
+                Arkadaşlarını davet ederek topluluğu büyütebilirsin.
+            </div>
+            <a href="<?= BASE_PATH ?>/davet-et" class="invite-btn">📩 Davet Et</a>
+        </div>
     </aside>
 
     <!-- Main Content -->
     <main class="content-area narrow">
-        <div class="page-header">
-            <h1 class="page-title">Topluluklar</h1>
-            <p class="muted">İlgilendiğin konulardaki topluluğa katıl</p>
+        <div class="page-header groups-page-header">
+            <div>
+                <h1 class="page-title">Topluluklar</h1>
+                <p class="muted">İlgilendiğin konulardaki topluluğa katıl</p>
+            </div>
+            <?php if ($user_id): ?>
+            <a href="<?= BASE_PATH ?>/groups_create.php" class="btn-join-group groups-create-button">
+                + Topluluk Oluştur
+            </a>
+            <?php endif; ?>
         </div>
 
         <!-- Tab Navigation -->
@@ -122,6 +161,7 @@ if ($user_id) {
                 <!-- Header with name and button -->
                 <div class="group-card-header">
                     <div class="group-card-title">
+                        <?= render_group_avatar($group, 40, 'group-avatar group-card-avatar', true) ?>
                         <a href="<?= group_url($group['slug']) ?>" class="group-link"><?= htmlspecialchars($group['name']) ?></a>
                         <?php if ($group_is_new): ?>
                             <span class="badge badge-primary" style="margin-left:10px;">Yeni</span>
@@ -190,6 +230,7 @@ if ($user_id) {
             <article class="group-card<?= $group_is_new ? ' group-card-new' : '' ?>">
                 <div class="group-card-header">
                     <div class="group-card-title">
+                        <?= render_group_avatar($group, 40, 'group-avatar group-card-avatar', true) ?>
                         <a href="<?= group_url($group['slug']) ?>" class="group-link"><?= htmlspecialchars($group['name']) ?></a>
                         <?php if ($group_is_new): ?>
                             <span class="badge badge-primary" style="margin-left:10px;">Yeni</span>

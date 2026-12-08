@@ -21,6 +21,9 @@ if (is_readable(__DIR__ . '/crypto.php')) {
             if ($fallback === false || $fallback === '') {
                 throw new RuntimeException('Signing key not configured');
             }
+            if (strlen($fallback) < 32) {
+                throw new RuntimeException('URL_SESSION_SECRET must contain at least 32 bytes');
+            }
             return $fallback;
         }
     }
@@ -138,6 +141,13 @@ $opts = [
     'use_strict_mode' => true
 ];
 
+// Keep server-side session files alive as long as the cookie / app lifetime.
+// Default php.ini gc_maxlifetime is often 1440s (24 min), which deletes session
+// data while the browser still holds the cookie — CSRF then fails as "expired".
+if (defined('SESSION_LIFETIME') && SESSION_LIFETIME > 0) {
+    @ini_set('session.gc_maxlifetime', (string) max((int) SESSION_LIFETIME, 86400));
+}
+
 // If session_start still emits warnings on some PHP builds, suppress only the start call.
 @session_start($opts);
 if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -149,7 +159,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     error_log('[SESSION] session_start still failed; session-based CSRF cannot work until session issues are fixed');
 }
 
-if (!in_array(PHP_SAPI, ['cli', 'phpdbg']) && $use_local) {
+if (!in_array(PHP_SAPI, ['cli', 'phpdbg']) && $use_local && ENVIRONMENT !== 'production') {
     error_log('Session save path fallback to local: ' . session_save_path());
 }
 
@@ -658,10 +668,82 @@ if (!function_exists('verify_csrf_token')) {
 }
 
 // Rate Limiting Functions — DB-backed (not session-based, so can't be bypassed by dropping cookies)
+function rate_limit_client_ip(): string {
+    if (function_exists('get_client_ip')) {
+        $ip = get_client_ip();
+        if ($ip !== '' && $ip !== '0.0.0.0') {
+            return $ip;
+        }
+    }
+    $fallback = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return filter_var($fallback, FILTER_VALIDATE_IP) ? $fallback : '0.0.0.0';
+}
+
+/**
+ * Read current rate-limit state without incrementing.
+ * @return array{allowed:bool,attempts:int,retry_after:int,max_attempts:int,window:int}
+ */
+function get_rate_limit_status($action, $identifier, $max_attempts = null, $window = null) {
+    $max_attempts = $max_attempts ?? MAX_LOGIN_ATTEMPTS;
+    $window = $window ?? LOGIN_LOCKOUT_TIME;
+    $ip = rate_limit_client_ip();
+    $action_key = substr($action . '_' . $identifier, 0, 128);
+    $result = [
+        'allowed' => true,
+        'attempts' => 0,
+        'retry_after' => 0,
+        'max_attempts' => (int)$max_attempts,
+        'window' => (int)$window,
+    ];
+
+    try {
+        $pdo = db_connect();
+        // Use MySQL clock for elapsed time. PHP APP timezone (Europe/Istanbul) can
+        // differ from MySQL NOW() (often UTC), so strtotime() would mis-handle windows.
+        $stmt = $pdo->prepare(
+            "SELECT attempts,
+                    TIMESTAMPDIFF(SECOND, first_attempt_at, NOW()) AS elapsed_sec,
+                    first_attempt_at
+             FROM rate_limits
+             WHERE action_key = ? AND ip_address = ?
+             LIMIT 1"
+        );
+        $stmt->execute([$action_key, $ip]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return $result;
+        }
+
+        $elapsed = (int)$row['elapsed_sec'];
+        if ($elapsed < 0) {
+            $elapsed = 0;
+        }
+        if ($elapsed > (int)$window) {
+            // Expired window — clean up stale row so users are not stuck.
+            $del = $pdo->prepare("DELETE FROM rate_limits WHERE action_key = ? AND ip_address = ?");
+            $del->execute([$action_key, $ip]);
+            return $result;
+        }
+
+        $attempts = (int)$row['attempts'];
+        $result['attempts'] = $attempts;
+        $result['retry_after'] = max(0, (int)$window - $elapsed);
+        $result['allowed'] = $attempts < (int)$max_attempts;
+        return $result;
+    } catch (Exception $e) {
+        error_log("rate_limit status error: " . $e->getMessage());
+        return $result;
+    }
+}
+
+/**
+ * Increment rate-limit counter (or reset counter when the window has expired).
+ * Returns true when the caller is still under the limit AFTER this hit.
+ */
 function check_rate_limit($action, $identifier, $max_attempts = null, $window = null) {
     $max_attempts = $max_attempts ?? MAX_LOGIN_ATTEMPTS;
     $window = $window ?? LOGIN_LOCKOUT_TIME;
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $ip = rate_limit_client_ip();
     $action_key = substr($action . '_' . $identifier, 0, 128);
 
     try {
@@ -691,7 +773,7 @@ function check_rate_limit($action, $identifier, $max_attempts = null, $window = 
 }
 
 function reset_rate_limit($action, $identifier) {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $ip = rate_limit_client_ip();
     $action_key = substr($action . '_' . $identifier, 0, 128);
     try {
         $pdo = db_connect();
@@ -699,6 +781,21 @@ function reset_rate_limit($action, $identifier) {
         $stmt->execute([$action_key, $ip]);
     } catch (Exception $e) {
         error_log("rate_limit reset error: " . $e->getMessage());
+    }
+}
+
+/** Clear every login_* rate-limit row for the current client IP (username + email variants). */
+function reset_login_rate_limits_for_ip(?string $ip = null): void {
+    $ip = $ip ?: rate_limit_client_ip();
+    if ($ip === '' || $ip === '0.0.0.0') {
+        return;
+    }
+    try {
+        $pdo = db_connect();
+        $stmt = $pdo->prepare("DELETE FROM rate_limits WHERE ip_address = ? AND action_key LIKE 'login_%'");
+        $stmt->execute([$ip]);
+    } catch (Exception $e) {
+        error_log("rate_limit login IP reset error: " . $e->getMessage());
     }
 }
 
@@ -804,8 +901,8 @@ function require_admin_perm($perm_key) {
 }
 
 // Blocked-IP middleware: check whether current remote address is blocked and deny access (except for admins)
-$remote_ip = $_SERVER['REMOTE_ADDR'] ?? '';
-if ($remote_ip) {
+$remote_ip = rate_limit_client_ip();
+if ($remote_ip && $remote_ip !== '0.0.0.0') {
     require_once __DIR__ . '/functions.php';
     try {
         if (is_ip_blocked($remote_ip)) {
@@ -830,38 +927,59 @@ if ($remote_ip) {
 }
 
 function login($username, $password) {
-    // Rate limiting for login attempts
-    $identifier = $username . '_' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-    if (!check_rate_limit('login', $identifier)) {
-        return ['error' => 'too_many_attempts'];
-    }
-    
-    $stmt = query("SELECT id, password_hash, email_verified, deleted_at, is_active FROM users WHERE username = ?", [$username]);
+    $ip = rate_limit_client_ip();
+    $input = trim((string)$username);
+
+    // Accept username OR email so /giris matches api/login behaviour.
+    $stmt = query(
+        "SELECT id, username, password_hash, email_verified, deleted_at, is_active FROM users WHERE username = ? OR email = ? LIMIT 1",
+        [$input, $input]
+    );
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    
+
+    // One bucket per account+IP (not separate email vs username keys).
+    $bucket = $user ? (string)$user['username'] : mb_strtolower($input, 'UTF-8');
+    $identifier = $bucket . '_' . $ip;
+    $status = get_rate_limit_status('login', $identifier);
+
     if (!$user) {
+        // Count unknown-user attempts; do not reveal whether the account exists.
+        if (!$status['allowed']) {
+            return [
+                'error' => 'too_many_attempts',
+                'retry_after' => $status['retry_after'],
+            ];
+        }
+        check_rate_limit('login', $identifier);
+        $after = get_rate_limit_status('login', $identifier);
+        if (!$after['allowed']) {
+            return [
+                'error' => 'too_many_attempts',
+                'retry_after' => $after['retry_after'],
+            ];
+        }
         return false;
     }
-    
+
     // Check if account is deleted
     if ($user['deleted_at']) {
         return ['error' => 'account_deleted'];
     }
-    
+
     // Check if email is verified
     if (!$user['email_verified']) {
         return ['error' => 'email_not_verified'];
     }
-    
+
     if (password_verify($password, $user['password_hash'])) {
-        // Reactivate account if it was disabled
+        // Correct password always succeeds and clears lockout (users were stuck after typos).
         if ($user['is_active'] == 0) {
             query("UPDATE users SET is_active = 1 WHERE id = ?", [$user['id']]);
         }
-        
+
         // Mark user as online
         query("UPDATE users SET is_online = 1, last_activity = NOW() WHERE id = ?", [$user['id']]);
-        
+
         // Regenerate session ID to prevent session fixation and to ensure a clean session after login.
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
@@ -873,12 +991,28 @@ function login($username, $password) {
         }
 
         $_SESSION['user_id'] = $user['id'];
-        $ip = get_client_ip();
         if ($ip !== '0.0.0.0') {
             record_user_ip_history($user['id'], $ip);
         }
         reset_rate_limit('login', $identifier);
+        reset_login_rate_limits_for_ip($ip);
         return true;
+    }
+
+    // Wrong password: only failed attempts consume the rate budget.
+    if (!$status['allowed']) {
+        return [
+            'error' => 'too_many_attempts',
+            'retry_after' => $status['retry_after'],
+        ];
+    }
+    check_rate_limit('login', $identifier);
+    $after = get_rate_limit_status('login', $identifier);
+    if (!$after['allowed']) {
+        return [
+            'error' => 'too_many_attempts',
+            'retry_after' => $after['retry_after'],
+        ];
     }
     return false;
 }

@@ -1,0 +1,228 @@
+/* Event detail specific stylesheet (scoped to .page-event-view) */
+body.page-event-view .content-area.form-centered { max-width: 560px !important; width: 560px !important; margin: 0 auto 20px; box-sizing: border-box; }
+/* Safety-net: ensure single-column layouts for event pages cannot collapse narrower due to other rules */
+.main-container.single-column.page-event-view .content-area.form-centered { max-width: 560px !important; width: 100% !important; min-width: 0 !important; }
+
+
+.page-event-view .event-card.detail { background:#fff; border-radius:12px; padding:20px; box-shadow:0 10px 30px rgba(0,0,0,0.06); border:1px solid #f0f0f0; }
+.page-event-view .event-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px; }
+.page-event-view .event-header .event-title { font-size:22px; font-weight:800; margin:0; color:#222; }
+.page-event-view .event-date { background:#2e7d32; color:#fff; padding:6px 12px; border-radius:999px; font-weight:700; font-size:13px; }
+.page-event-view .event-meta { color:#666; margin-bottom:12px; font-size:13px; }
+
+.page-event-view .event-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 0 auto; max-width:100%; }
+.page-event-view .event-actions .inline-form { display:flex; margin:0; padding:0; }
+.page-event-view .event-actions .event-attendance-button {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    box-sizing:border-box;
+    width:104px;
+    max-width:100%;
+    min-height:30px;
+    margin:0;
+    padding:4px 6px;
+    border:1px solid #bdbdbd;
+    border-radius:4px;
+    background:linear-gradient(to bottom, #fafafa, #e5e5e5);
+    color:#444;
+    box-shadow:inset 0 1px 0 #fff, 0 1px 1px rgba(0,0,0,.08);
+    font-family:inherit;
+    font-size:11px;
+    font-weight:600;
+    line-height:20px;
+    text-align:center;
+    text-decoration:none;
+    text-shadow:none;
+    cursor:pointer;
+}
+.page-event-view .event-actions .event-attendance-button:hover,
+.page-event-view .event-comment-composer .event-comment-submit:hover { background:#dedede; border-color:#999; color:#333; text-decoration:none; }
+.page-event-view .event-actions .event-attendance-button:focus-visible,
+.page-event-view .event-comment-composer .event-comment-submit:focus-visible { outline:2px solid #666; outline-offset:3px; }
+.page-event-view .event-actions .event-attendance-button.btn-attendees { border-color:#3e7729; background:linear-gradient(to bottom,#8bcf5c 0%,#66ad40 48%,#4c902f 100%); color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 0 #397326; text-shadow:0 -1px 0 rgba(42,91,28,.7); }
+.page-event-view .event-actions .event-attendance-button.btn-attendees:hover { background:linear-gradient(to bottom,#96d96a 0%,#6fb849 48%,#559b37 100%); border-color:#3e7729; color:#fff; }
+.page-event-view .attendee-count { color:#666; font-size:13px; }
+.page-event-view .link-inline { margin-left:6px; color:#2e7d32; font-weight:600; text-decoration:none; }
+
+/* Postcard / updates */
+.page-event-view .event-updates { margin-top:8px; }
+.page-event-view .postcard.update-card { display:flex; gap:12px; align-items:flex-start; margin-bottom:12px; }
+.page-event-view .postcard-image img { width:220px; max-height:160px; object-fit:cover; border-radius:8px; }
+.page-event-view .postcard-body { flex:1; }
+.page-event-view .event-detail, .page-event-view .postcard-body { min-width:0; }
+.page-event-view .event-comment-card { padding:0; margin-bottom:12px; }
+.page-event-view .event-comment-card > .postcard-body > .postcard-header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 12px 0; }
+.page-event-view .event-comment-card > .postcard-body > .postcard-content { padding:0 12px 10px; overflow-wrap:anywhere; }
+.page-event-view .event-comment-card > .postcard-image img { display:block; width:100%; max-height:360px; object-fit:contain; }
+.page-event-view .event-comment-replies { margin:0 0 0 12px; padding:12px 0 0 8px; border-left:2px solid #e0e0e0; }
+.page-event-view .event-comment-replies .event-comment-replies { margin-left:0; padding-left:6px; }
+.page-event-view .comment-form textarea, .page-event-view .comment-photo-input { max-width:100%; box-sizing:border-box; }
+.page-event-view .postcard-title { font-weight:800; font-size:16px; color:#222; }
+.page-event-view .postcard-meta { color:#7a7a7a; font-size:12px; margin-top:4px; }
+.page-event-view .postcard-content { margin-top:10px; color:#333; line-height:1.5; }
+
+/* Comments */
+.page-event-view .comments-section { margin-top:18px; }
+.page-event-view .comment-form textarea { width:100%; min-height:72px; }
+.page-event-view .event-comment { background:#fff; border:1px solid #eee; padding:10px; border-radius:8px; margin-bottom:10px; }
+.page-event-view .comment-header a { font-weight:700; color:#2e7d32; text-decoration:none; }
+
+/* Postcard-style comment card (matches event update postcard look) */
+.page-event-view .postcard.comment-card { display:flex; gap:12px; align-items:flex-start; background:#fff; border-radius:10px; padding:12px; border:1px solid #f0f0f0; margin-bottom:12px; }
+.page-event-view .postcard.comment-card .postcard-image img { width:160px; max-height:120px; object-fit:cover; border-radius:8px; }
+.page-event-view .postcard.comment-card .postcard-body { flex:1; }
+.page-event-view .postcard.comment-card .postcard-header { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+.page-event-view .postcard.comment-card .postcard-title a { font-weight:800; color:#2e7d32; text-decoration:none; }
+.page-event-view .postcard.comment-card .postcard-meta { color:#7a7a7a; font-size:12px; }
+.page-event-view .postcard.comment-card .postcard-content { margin-top:8px; color:#333; line-height:1.5; }
+.page-event-view .postcard.comment-card .comment-actions { margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.page-event-view .postcard.comment-card .action-btn { background:none;border:1px solid #eee;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px; }
+.page-event-view .postcard.comment-card .action-btn.edit-btn { background:#fff;border:1px solid #e0e0e0; }
+.page-event-view .postcard.comment-card .action-btn.delete-btn { background:#fff;border:1px solid #fdecea;color:#e74c3c; }
+.page-event-view .postcard.comment-card .action-btn.report-btn { background:#fff;border:1px solid #ffeacc;color:#f39c12; }
+
+.page-event-view .comment-image img { width:100%; max-height:280px; object-fit:cover; display:block; border-radius:6px; margin:8px 0; }
+.page-event-view .comment-actions { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.page-event-view .comment-edit-form textarea { width:100%; }
+.page-event-view .report-form { margin-top:8px; }
+.page-event-view .small.muted { color:#888; font-size:12px; margin-left:8px; }
+
+/* Attendees */
+.page-event-view .attendee-list { list-style:none; padding:0; margin:12px 0 0; }
+.page-event-view .attendee-row { display:flex; gap:10px; align-items:center; padding:10px; border-radius:8px; background:#fbfbfb; border:1px solid #f0f0f0; margin-bottom:8px; }
+
+/* Buttonized attendees CTA used on event detail */
+.btn-attendees { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; background:#2e7d32; color:#fff; border-radius:6px; border:0; text-decoration:none; font-weight:700; }
+.btn-attendees:hover { background:#256626; }
+.attendees-cta { margin-top:12px; }
+
+.page-event-view .back-link { margin-top:18px; }
+
+/* ── Cover hero ── */
+.page-event-view .event-cover-hero { margin:-20px -20px 18px; border-radius:12px 12px 0 0; overflow:hidden; }
+.page-event-view .event-cover-hero img { width:100%; max-height:300px; object-fit:cover; display:block; }
+
+/* ── Meta row: location, attendees, creator chips ── */
+.page-event-view .event-meta { display:flex; flex-wrap:wrap; gap:4px 14px; color:#555; font-size:13px; margin-bottom:14px; align-items:center; }
+.page-event-view .event-meta span { display:inline-flex; align-items:center; gap:4px; }
+
+/* ── Gallery strip ── */
+.page-event-view .event-gallery { margin:0 0 18px; }
+.page-event-view .event-gallery-strip { display:flex; flex-wrap:wrap; gap:8px; }
+.page-event-view .event-gallery-thumb { display:block; border-radius:6px; overflow:hidden; border:1px solid #e8e8e8; flex-shrink:0; }
+.page-event-view .event-gallery-thumb img { width:96px; height:72px; object-fit:cover; display:block; transition:opacity .15s; }
+.page-event-view .event-gallery-thumb:hover img { opacity:.82; }
+
+/* ── Comment photo upload box ── */
+.page-event-view .event-comment-composer { display:grid; gap:6px; margin:0 0 16px; padding:0; min-width:0; }
+.page-event-view .event-comment-composer .form-group { margin:0; }
+.page-event-view .event-comment-composer textarea { display:block; width:100%; min-height:72px; margin:0; padding:6px 8px; border:1px solid #ccc; border-radius:3px; background:#fff; color:#333; font-family:inherit; font-size:13px; line-height:1.4; resize:vertical; box-sizing:border-box; }
+.page-event-view .event-comment-composer textarea::placeholder { color:#777; opacity:1; }
+.page-event-view .event-comment-composer textarea:focus-visible { outline:2px solid #666; outline-offset:2px; border-color:#888; }
+.page-event-view .event-comment-composer .form-actions { display:flex; justify-content:flex-start; margin:0; padding:0; }
+.page-event-view .event-comment-composer .event-comment-submit { display:inline-flex; align-items:center; justify-content:center; width:auto; min-height:32px; margin:0; padding:5px 10px; border:1px solid #bbb; border-radius:3px; background:linear-gradient(to bottom,#fafafa,#e5e5e5); color:#444; box-shadow:none; font-family:inherit; font-size:12px; font-weight:400; line-height:20px; text-shadow:none; cursor:pointer; }
+.page-event-view .comment-photo-upload { min-width:0; border:1px dashed #b8d4b8; border-radius:6px; padding:8px 10px; margin:0; background:#f6fcf6; }
+.page-event-view .comment-photo-label { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 4px; font-size:12px; font-weight:600; color:#2e7d32; cursor:pointer; }
+.page-event-view .comment-photo-label .composer-icon { width:14px; height:14px; flex:0 0 14px; fill:none; stroke:currentColor; stroke-width:2; }
+.page-event-view .comment-photo-hint { font-weight:400; color:#888; font-size:11px; line-height:1.4; }
+.page-event-view .comment-photo-input { display:block; width:100%; min-width:0; margin:0; color:#555; font-family:inherit; font-size:12px; }
+.page-event-view .comment-photo-input:focus-visible { outline:2px solid #666; outline-offset:3px; }
+
+/* Attendees page (matches event detail card look) */
+body.page-event-attendees .content-area.form-centered,
+.main-container.single-column.page-event-attendees .content-area.form-centered {
+    max-width: 560px !important;
+    width: 560px !important;
+    margin: 0 auto 20px;
+    box-sizing: border-box;
+}
+.page-event-attendees .attendees-card,
+.page-event-attendees .event-card.detail {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.06);
+    border: 1px solid #f0f0f0;
+}
+.page-event-attendees .event-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.page-event-attendees .event-title {
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0;
+    color: #222;
+}
+.page-event-attendees .event-date {
+    background: #2e7d32;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.page-event-attendees .event-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    color: #555;
+    font-size: 13px;
+    margin-bottom: 16px;
+    align-items: center;
+}
+.page-event-attendees .attendee-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.page-event-attendees .attendee-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: #fbfbfb;
+    border: 1px solid #f0f0f0;
+    margin-bottom: 8px;
+}
+.page-event-attendees .attendee-row a {
+    color: #2e7d32;
+    text-decoration: none;
+    font-weight: 700;
+}
+.page-event-attendees .attendee-row a:hover { text-decoration: underline; }
+.page-event-attendees .empty-state {
+    text-align: center;
+    padding: 24px 12px;
+    color: #999;
+}
+.page-event-attendees .back-link { margin-top: 18px; }
+.page-event-attendees .back-link a {
+    color: #2e7d32;
+    text-decoration: none;
+    font-weight: 600;
+}
+.page-event-attendees .back-link a:hover { text-decoration: underline; }
+
+/* Responsive */
+@media (max-width: 720px) {
+    body.page-event-view .content-area.form-centered,
+    .main-container.single-column.page-event-view .content-area.form-centered,
+    body.page-event-attendees .content-area.form-centered,
+    .main-container.single-column.page-event-attendees .content-area.form-centered {
+        width: 100% !important;
+        max-width: 520px !important;
+        min-width: 0 !important;
+        padding: 12px;
+    }
+    .page-event-view .postcard-image img { width:140px; }
+    .page-event-view .event-cover-hero { margin:-12px -12px 14px; }
+    .page-event-view .event-gallery-thumb img { width:72px; height:56px; }
+    .page-event-attendees .event-header { flex-direction: column; align-items: flex-start; }
+}

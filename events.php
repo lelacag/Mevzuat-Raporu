@@ -13,6 +13,7 @@ register_shutdown_function(function(){
     }
 });
 
+$extra_stylesheets = ['premium.css', 'events.css'];
 $included = @include_once __DIR__ . '/includes/header.php';
 if ($included === false) {
     error_log('events.php: includes/header.php include FAILED');
@@ -21,6 +22,7 @@ if ($included === false) {
 }
 
 $current_user_id = get_current_user_id();
+require_once __DIR__ . '/modules/event_likes.php';
 error_log('events.php: early snapshot current_user_id=' . intval($current_user_id));
 
 // Ensure these are always defined to avoid fatal errors in diagnostic/admin blocks
@@ -243,19 +245,16 @@ if (!$current_user_id || !$has_premium) {
         // SERVE_PROMPT logging error (debug removed).
     }
 
-    $events_css_path = __DIR__ . '/assets/css/events.css';
-    $events_ver = file_exists($events_css_path) ? filemtime($events_css_path) : time();
     ?>
-    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/events.css?v=<?= $events_ver ?>">
     <div class="main-container single-column page-events">
         <main class="content-area form-centered">
             <div class="events-container">
                 <header class="events-header">
-                    <h1 class="section-title">📅 Etkinlik Güncellemeleri</h1>
+                    <h1 class="section-title">📅 Etkinlikler</h1>
                 </header>
                 <div class="premium-prompt">
                     <h2>⭐ Premium Özellik</h2>
-                    <p>Etkinlik güncellemelerini görmek için premium üye olmalısınız!</p>
+                    <p>Etkinlikleri görmek için premium üye olmalısınız!</p>
                     <a href="<?= premium_url() ?>">Premium'a Geçin</a>
                 </div>
             </div>
@@ -274,30 +273,17 @@ if (!$current_user_id || !$has_premium) {
 try {
     $db = db_connect();
     // Use NULL AS creator_event_code until DB migration is applied (prevents SQL errors)
-    $stmt = $db->query("SELECT e.*, u.username as creator_username, COALESCE(u.event_code, '') AS creator_event_code
+    $stmt = $db->query("SELECT e.*, u.username as creator_username, u.profile_image AS creator_profile_image, COALESCE(u.event_code, '') AS creator_event_code
         FROM events e
         LEFT JOIN users u ON e.created_by = u.id
         WHERE e.is_active = 1
         ORDER BY e.event_date ASC");
     $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $event_card_stats = get_event_card_stats(array_column($events, 'id'), (int)$current_user_id);
 } catch (Exception $e) {
     error_log('events.php DB error for user ' . intval($current_user_id) . ': ' . $e->getMessage());
     $events = [];
     $page_error = 'Etkinlikler yüklenirken dahili bir hata oluştu. Sunucu günlüklerini kontrol edin.';
-}
-
-// Separate upcoming and past events
-$now = new DateTime();
-$upcoming = [];
-$past = [];
-
-foreach ($events as $event) {
-    $event_date = new DateTime($event['event_date']);
-    if ($event_date >= $now) {
-        $upcoming[] = $event;
-    } else {
-        $past[] = $event;
-    }
 }
 
 // If `id` is passed, route to the dedicated detail page
@@ -306,78 +292,14 @@ if (!empty($_GET['id'])) {
     exit;
 }
 
-
-
-
-
 ?>
 
-<?php $premium_css_path = __DIR__ . '/assets/css/premium.css'; $events_css_path = __DIR__ . '/assets/css/events.css'; $premium_ver = file_exists($premium_css_path) ? filemtime($premium_css_path) : time(); $events_ver = file_exists($events_css_path) ? filemtime($events_css_path) : time(); ?>
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/premium.css?v=<?= $premium_ver ?>">
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/events.css?v=<?= $events_ver ?>">
-
-
-<?php
-$can_manage_events = function_exists('admin_has_perm') && admin_has_perm(null, 'manage_events');
-$add_event_url = BASE_PATH . '/admin/events.php?action=create';
-if (!empty($sid_requested)) {
-    $add_event_url .= '&sid=' . rawurlencode($sid_requested);
-}
-?>
-<div class="main-container single-column page-events">
-    <main class="content-area form-centered">
-        <div class="events-container">
-            <header class="events-header">
-                <div class="events-header-row">
-                    <h1 class="section-title">Etkinlikler</h1>
-                    <?php if ($can_manage_events): ?>
-                        <a class="btn-add-event" href="<?= htmlspecialchars($add_event_url, ENT_QUOTES, 'UTF-8') ?>">+ Etkinlik Ekle</a>
-                    <?php endif; ?>
-                </div>
-            </header>
-
-            <?php if (!empty($page_error)): ?>
-                <div class="events-error">
-                    <strong>Hata:</strong> <?= htmlspecialchars($page_error, ENT_QUOTES, 'UTF-8') ?>
-                </div>
-            <?php endif; ?>
-
-            <?php if (count($events) > 0): ?>
-                <section class="events-section">
-                    <div class="events-grid">
-                    <?php foreach (array_merge($upcoming, $past) as $event):
-                        $is_past = strtotime($event['event_date']) < time();
-                    ?>
-                        <article class="event-card<?= $is_past ? ' past' : '' ?>">
-                            <div class="event-header">
-                                <h2 class="event-title">
-                                    <a href="<?= htmlspecialchars(event_view_url($event['id'], $event['title']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8') ?></a>
-                                </h2>
-                                <div class="event-date">📅 <?= date('d.m.Y H:i', strtotime($event['event_date'])) ?></div>
-                            </div>
-                            <?php if (!empty($event['description'])): ?>
-                                <p class="event-description"><?= nl2br(linkify_text($event['description'])) ?></p>
-                            <?php endif; ?>
-                            <div class="event-meta">
-                                Oluşturan: @<?= htmlspecialchars($event['creator_username'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                                <?php if (!empty($event['creator_event_code']) && ($current_user_id === (int)$event['created_by'] || is_admin() || $can_manage_events)): ?>
-                                    · <strong>Kod:</strong> <code><?= htmlspecialchars($event['creator_event_code'], ENT_QUOTES, 'UTF-8') ?></code>
-                                <?php endif; ?>
-                            </div>
-                        </article>
-                    <?php endforeach; ?>
-                    </div>
-                </section>
-            <?php else: ?>
-                <div class="empty-state">
-                    <p>Şu anda aktif etkinlik bulunmuyor.</p>
-                    <?php if ($can_manage_events): ?>
-                        <p><a class="btn-add-event" href="<?= htmlspecialchars($add_event_url, ENT_QUOTES, 'UTF-8') ?>">+ Etkinlik Ekle</a></p>
-                    <?php endif; ?>
-                </div>
-            <?php endif; ?>
-        </div>
-    </main>
+<div class="main-container page-events events-home-layout">
+            <?php
+            $show_past_events = ($_GET['view'] ?? '') === 'past';
+            $events_navigation_user = $u ?? null;
+            require __DIR__ . '/templates/events-list.php';
+            ?>
 </div>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

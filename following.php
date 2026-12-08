@@ -70,15 +70,15 @@ try {
                 </p>
                 
                 <div class="profile-stats">
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_posts&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_posts'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $posts_count ?></span>
                         <span class="stat-label">Gonderi</span>
                     </a>
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_posts&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_posts'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $posts_count ?></span>
                         <span class="stat-label">Gonderi</span>
                     </a>
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_polls&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_polls'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $polls_count ?></span>
                         <span class="stat-label">Anket</span>
                     </a>
@@ -106,6 +106,7 @@ try {
                 <ul class="users-list">
                     <?php foreach ($following as $user): ?>
                         <li class="user-item">
+                            <?= render_user_avatar($user, 40, 'user-avatar') ?>
                             <div class="user-info">
                                 <a href="<?= profile_url($user['username']) ?>" class="user-username">
                                     @<?= htmlspecialchars($user['username']) ?>
@@ -129,7 +130,7 @@ try {
                                         </button>
                                     </form>
                                 <?php elseif (!$current_user_id): ?>
-                                    <a href="<?= BASE_PATH ?>/giris" class="follow-btn-compact" style="text-decoration:none;">kuyruk</a>
+                                    <a href="<?= BASE_PATH ?>/giris" class="follow-btn-compact">kuyruk</a>
                                 <?php endif; ?>
                             </div>
                         </li>

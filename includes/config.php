@@ -1,8 +1,11 @@
 <?php /* EN + TR comments used. */
 // Load environment file if present.
 // Prefer an explicit external file path via ENV_FILE.
-// In production, use .env.production by default so live secrets are not kept in the shared repo root.
+// Also detect the private deployment file for CLI jobs without the FPM environment.
 $dotenvPath = getenv('ENV_FILE');
+if (!$dotenvPath && is_readable('/home/mevzuatraporu/.env.production')) {
+    $dotenvPath = '/home/mevzuatraporu/.env.production';
+}
 if (!$dotenvPath) {
     if (getenv('APP_ENV') === 'production') {
         $prodEnvPath = __DIR__ . '/../.env.production';
@@ -51,7 +54,7 @@ if (ENVIRONMENT === 'production') {
     ini_set('display_errors', 0);
     ini_set('log_errors', 1);
     ini_set('error_log', __DIR__ . '/../logs/php_errors.log');
-    error_reporting(E_ALL);
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_NOTICE & ~E_USER_NOTICE);
 } else {
     ini_set('display_errors', 1);
     error_reporting(E_ALL);
@@ -174,9 +177,18 @@ define('APP_SIGN_KEY', getenv('APP_SIGN_KEY') ?: '');
 define('URL_SESSION_TTL', intval(getenv('URL_SESSION_TTL') ?: 3600));
 
 if (ENVIRONMENT === 'production') {
-    if (empty(getenv('URL_SESSION_SECRET'))) {
-        error_log('Configuration error: URL_SESSION_SECRET must be set in production.');
-        die('Server misconfigured. Missing URL_SESSION_SECRET.');
+    $urlSessionSecret = getenv('URL_SESSION_SECRET');
+    if ($urlSessionSecret === false || strlen($urlSessionSecret) < 32) {
+        error_log('Configuration error: URL_SESSION_SECRET must contain at least 32 bytes in production.');
+        die('Server misconfigured. URL_SESSION_SECRET must contain at least 32 bytes.');
+    }
+    $appSignKey = getenv('APP_SIGN_KEY');
+    if ($appSignKey !== false && $appSignKey !== '') {
+        $decodedAppSignKey = base64_decode($appSignKey, true);
+        if ($decodedAppSignKey === false || strlen($decodedAppSignKey) !== 32) {
+            error_log('Configuration error: APP_SIGN_KEY must be base64 of 32 raw bytes.');
+            die('Server misconfigured. Invalid APP_SIGN_KEY.');
+        }
     }
     if (getenv('DB_PASS') === false || getenv('DB_PASS') === '') {
         error_log('Configuration error: DB_PASS must be set in production.');

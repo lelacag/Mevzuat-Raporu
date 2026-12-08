@@ -5,6 +5,8 @@
  * Usage: /fotograf/{username}  or  /photos.php?username=xxx
  */
 
+require_once __DIR__ . '/includes/content_visibility.php';
+header('Cache-Control: private, no-store');
 require_once __DIR__ . '/includes/header.php';
 
 // Allow /fotograf/{username} via dev-router / clean-URL rewrite, falling back to ?username=
@@ -46,6 +48,9 @@ $photos_stmt = $pdo->prepare("
 ");
 $photos_stmt->execute([$profile_uid]);
 $photos = $photos_stmt->fetchAll(PDO::FETCH_ASSOC);
+$photos = array_values(array_filter($photos, static function (array $photo): bool {
+    return can_view_image_content((int)$photo['id']);
+}));
 
 $photo_count = count($photos);
 $at_limit    = $is_own && !$is_premium && !$is_admin_usr && $photo_count >= 10;
@@ -57,7 +62,7 @@ $at_limit    = $is_own && !$is_premium && !$is_admin_usr && $photo_count >= 10;
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars('@' . $profile_user['username']) ?> — Fotoğraflar — <?= htmlspecialchars(SITE_NAME) ?></title>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/main.css">
-    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/photos.css">
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/photos.css?v=<?= filemtime(__DIR__ . '/assets/css/photos.css') ?>">
 </head>
 <body>
 
@@ -106,7 +111,7 @@ $at_limit    = $is_own && !$is_premium && !$is_admin_usr && $photo_count >= 10;
         <div class="gallery-grid">
             <?php foreach ($photos as $photo): ?>
                 <a href="<?= BASE_PATH ?>/foto/<?= (int)$photo['id'] ?>" class="gallery-tile">
-                    <img src="<?= BASE_PATH ?>/photo_img.php?id=<?= (int)$photo['id'] ?>"
+                    <img src="<?= BASE_PATH ?>/photo_img.php?id=<?= (int)$photo['id'] ?>&amp;preview=gallery-v1"
                          alt="Fotoğraf"
                          class="gallery-tile-img"
                          loading="lazy">

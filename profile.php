@@ -37,6 +37,7 @@ require_once __DIR__ . '/includes/functions.php';
 // username parameter (e.g. /giris, /kayit etc).  Perform this
 // redirect before header output so PHP's Location header works more
 // reliably and we avoid spurious buffering.
+$profile_user = null;
 $username = isset($_GET['username']) ? trim(rawurldecode($_GET['username'])) : '';
 $slug = isset($_GET['slug']) ? trim(rawurldecode($_GET['slug'])) : '';
 
@@ -105,22 +106,23 @@ if ($username !== '' && isset($reserved_paths[$username])) {
     exit;
 }
 
+if (!$profile_user && $username !== '') {
+    $profile_user = get_user_by_username($username);
+}
+$guest_profile_monochrome_requested = $profile_user
+    && ($profile_user['profile_theme'] ?? 'default') === 'monochrome'
+    && (!isset($profile_user['is_active']) || $profile_user['is_active'] != 0);
+$profile_stylesheet_monochrome_requested = ($profile_user['profile_theme'] ?? 'default') === 'monochrome';
+
 // At this point nothing special needs to run, load the standard header.
+$__dispatch_file = __FILE__;
+$skip_link_main = true;
+$extra_body_classes = array_merge((array)($extra_body_classes ?? []), ['page-profile']);
+$extra_head = ($extra_head ?? '') . '<link rel="stylesheet" href="' . htmlspecialchars(BASE_PATH, ENT_QUOTES, 'UTF-8') . '/assets/css/rock-paper-scissors.css?v=' . filemtime(__DIR__ . '/assets/css/rock-paper-scissors.css') . '">';
 require_once __DIR__ . '/includes/header.php';
 
-// the rest of the original file follows unchanged
-
-// after header has been loaded we still log some useful values
-error_log('profile.php: header included; REQUEST_URI=' . ($_SERVER['REQUEST_URI'] ?? '') );
-
 $current_user_id = get_current_user_id();
-error_log('profile.php: current_user_id=' . intval($current_user_id));
-$profile_user = null;
 $errors = [];
-
-// Get username from URL (used later for profile lookup)
-$username = isset($_GET['username']) ? trim(rawurldecode($_GET['username'])) : '';
-error_log('profile.php: username from URL="' . ($username ?? '') . '"');
 
 // debug display of username to help diagnose routing problems
 if (defined('ENVIRONMENT') && ENVIRONMENT !== 'production') {
@@ -128,29 +130,26 @@ if (defined('ENVIRONMENT') && ENVIRONMENT !== 'production') {
 }
 
 // If no username, try slug; otherwise use current user.
-if (empty($username) && $slug !== '') {
+if (!$profile_user && empty($username) && $slug !== '') {
     $profile_user = get_user_by_slug($slug);
-} elseif (empty($username)) {
+} elseif (!$profile_user && empty($username)) {
     if ($current_user_id) {
         $profile_user = get_user($current_user_id);
     } else {
         header('Location: ' . BASE_PATH . '/giris');
         exit;
     }
-} else {
-    $profile_user = get_user_by_username($username);
 }
-error_log('profile.php: fetched profile_user=' . ($profile_user ? ('id=' . intval($profile_user['id']) . ', username=' . ($profile_user['username'] ?? '')) : 'NULL'));
 
 if (!$profile_user) {
     ?>
     <div class="main-container">
-        <div class="content-wrapper">
+        <main id="site-content" class="content-wrapper" tabindex="-1">
             <h1 class="section-title">Kullanici Bulunamadi</h1>
             <div class="empty-state">
                 <p>Aradiginiz kullanici mevcut degil veya silinmis.</p>
             </div>
-        </div>
+        </main>
     </div>
     <?php
     require_once __DIR__ . '/includes/footer.php';
@@ -162,12 +161,12 @@ $is_own_profile_check = ($current_user_id == $profile_user['id']);
 if (!$is_own_profile_check && isset($profile_user['is_active']) && $profile_user['is_active'] == 0) {
     ?>
     <div class="main-container">
-        <div class="content-wrapper">
+        <main id="site-content" class="content-wrapper" tabindex="-1">
             <h1 class="section-title">Profil Mevcut Değil</h1>
             <div class="empty-state">
                 <p>Bu kullanıcı hesabını devre dışı bırakmış.</p>
             </div>
-        </div>
+        </main>
     </div>
     <?php
     require_once __DIR__ . '/includes/footer.php';
@@ -260,7 +259,8 @@ if ($current_user_id && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if (empty($errors)) {
-                    $res = create_post($current_user_id, $content, null, $scheduled_at);
+                    $mention_confirmation = prepare_post_mention_confirmation($content);
+                    $res = create_post($current_user_id, $content, null, $scheduled_at, $mention_confirmation);
                     if (isset($res['error'])) {
                         if ($res['error'] === 'suspended') {
                             $errors[] = 'Hesabınız geçici olarak yasaklıdır (süresince: ' . htmlspecialchars($res['until']) . ').';
@@ -308,8 +308,11 @@ if ($current_user_id && $_SERVER['REQUEST_METHOD'] === 'POST') {
 $is_following = $current_user_id ? is_following($current_user_id, $profile_user_id) : false;
 $followers_count = get_followers_count($profile_user_id);
 $following_count = get_following_count($profile_user_id);
-$posts = get_user_posts($profile_user_id, 50, $current_user_id);
-$group_posts = get_user_group_posts($profile_user_id, 50, $current_user_id);
+$profile_page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
+$profile_pagination = get_profile_feed_paginated((int)$profile_user_id, $current_user_id ? (int)$current_user_id : null, $profile_page);
+$all_posts = $profile_pagination['posts'];
+$profile_posts_total = $profile_pagination['total'];
+get_post_card_authors(array_column($all_posts, 'user_id'));
 
 // Count polls the user has created
 try {
@@ -324,6 +327,23 @@ try {
     $polls_count = 0;
 }
 
+// Count published journals by this user.
+try {
+    $pdo = $pdo ?? db_connect();
+    require_once __DIR__ . '/includes/content_visibility.php';
+    $stmt = $pdo->prepare("SELECT id, user_id, post_id, group_post_id FROM articles WHERE user_id = ? AND kind = 'gunluk'");
+    $stmt->execute([$profile_user_id]);
+    $journals_count = 0;
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $article) {
+        if (can_view_article_content($article)) {
+            $journals_count++;
+        }
+    }
+} catch (Exception $e) {
+    error_log('profile journals count error: ' . $e->getMessage());
+    $journals_count = 0;
+}
+
 // Count photos the user has uploaded
 try {
     $pdo = $pdo ?? db_connect();
@@ -335,45 +355,27 @@ try {
     $photos_count = 0;
 }
 
-// Mark posts and group posts with type for template rendering
-foreach ($posts as &$p) {
-    $p['_type'] = 'post';
-}
-unset($p);
-foreach ($group_posts as &$gp) {
-    $gp['_type'] = 'group_post';
-}
-unset($gp);
-
-// Pull recent event comments by this profile to include in the merged timeline
-$event_comments_for_profile = [];
-try {
-    $ecStmt = $pdo->prepare("SELECT c.*, u.username, u.is_premium, e.title AS event_title, (SELECT COUNT(*) FROM events_comments ec WHERE ec.parent_id = c.id AND ec.deleted_at IS NULL) AS replies_count FROM events_comments c JOIN users u ON c.user_id = u.id JOIN events e ON c.event_id = e.id WHERE c.user_id = ? AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 20");
-    $ecStmt->execute([$profile_user_id]);
-    $ecs = $ecStmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($ecs as $c) {
-        // Ensure username exists for template rendering
-        if (empty($c['username'])) $c['username'] = $profile_user['username'];
-        $c['_type'] = 'event_comment';
-        $event_comments_for_profile[] = $c;
-    }
-} catch (Exception $e) {
-    // ignore — table may not exist yet
-}
-
-// Merge and sort by created_at descending
-$all_posts = array_merge($posts, $group_posts, $event_comments_for_profile);
-usort($all_posts, function($a, $b) {
-    return strtotime($b['created_at']) - strtotime($a['created_at']);
-});
+$profile_following = get_following($profile_user_id, 13);
+$pdo = $pdo ?? db_connect();
+$stmt = $pdo->prepare("
+    SELECT g.name, g.slug, g.icon
+    FROM group_members gm
+    JOIN groups_table g ON g.id = gm.group_id
+    WHERE gm.user_id = ?
+      AND (COALESCE(g.is_private, 0) = 0 OR ? = 1)
+    ORDER BY gm.joined_at DESC
+");
+$stmt->execute([$profile_user_id, $is_own_profile ? 1 : 0]);
+$profile_groups = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $profile_view_username = $profile_user['username'];
 // Only show tier badge when user is fully approved; unapproved rookies show only 'Yeni Gelen'
 $best_tier_badge = (!empty($profile_user['is_approved']) && function_exists('get_user_best_badge')) ? get_user_best_badge($profile_user_id) : null;
 $_profile_is_rookie = empty($profile_user['is_approved']);
+$profile_theme = $profile_user['profile_theme'] ?? 'default';
 ?>
 
-<div class="main-container">
+<div class="main-container<?= $profile_theme === 'monochrome' ? ' profile-theme-monochrome' : '' ?>">
     <!-- Left Navigation Menu -->
     <aside class="sidebar sidebar-left sidebar-card">
         <div class="sidebar-section mb-12">
@@ -385,6 +387,7 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                 $groups_link = BASE_PATH . (use_clean_urls() ? '/topluluklar' : '/groups.php');
                 $events_link = events_url();
                 $favorites_link = favorites_url();
+                $login_link = BASE_PATH . (use_clean_urls() ? '/giris' : '/login.php');
                 $profile_link = null;
                 if (!empty($current_user) && !empty($current_user['username'])) {
                     $profile_link = user_url($current_user['username']);
@@ -395,21 +398,30 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                 $unread_notif_count = $current_user_id ? get_unread_count($current_user_id) : 0;
             ?>
             <ul class="side-menu no-margin">
-                <li><a href="<?= $home_link ?>"><span class="menu-icon icon-home" aria-hidden="true"></span>Ana Sayfa</a></li>
-                <li><a href="<?= $search_link ?>"><span class="menu-icon icon-search" aria-hidden="true"></span>Ara</a></li>
-                <li>
-                    <a href="<?= $notifications_link ?>"><span class="menu-icon icon-bell" aria-hidden="true"></span>Bildirimler</a>
-                    <?php if ($unread_notif_count > 0): ?>
-                        <span class="badge red"><?= $unread_notif_count ?></span>
+                <?php if ($current_user_id): ?>
+                    <li><a href="<?= $home_link ?>"><span class="menu-icon icon-home" aria-hidden="true"></span>Ana Sayfa</a></li>
+                    <li><a href="<?= $search_link ?>"><span class="menu-icon icon-search" aria-hidden="true"></span>Ara</a></li>
+                    <li>
+                        <a href="<?= $notifications_link ?>"><span class="menu-icon icon-bell" aria-hidden="true"></span>Bildirimler</a>
+                        <?php if ($unread_notif_count > 0): ?>
+                            <span class="badge red"><?= $unread_notif_count ?></span>
+                        <?php endif; ?>
+                    </li>
+                    <li><a href="<?= $groups_link ?>"><span class="menu-icon icon-users" aria-hidden="true"></span>Topluluklar</a></li>
+                    <li><a href="<?= $events_link ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
+                    <li><a href="<?= BASE_PATH ?>/tas-kagit-makas"><span class="menu-icon icon-rock-paper-scissors" aria-hidden="true"></span>Taş, Kâğıt, Makas</a><?php require __DIR__ . '/templates/rps-navigation-badge.php'; ?></li>
+                    <li><a href="<?= $favorites_link ?>"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
+                    <?php if ($profile_link): ?>
+                        <li><a href="<?= $profile_link ?>"><span class="menu-icon icon-user" aria-hidden="true"></span>Profil</a></li>
                     <?php endif; ?>
-                </li>
-                <li><a href="<?= $groups_link ?>"><span class="menu-icon icon-users" aria-hidden="true"></span>Topluluklar</a></li>
-                <li><a href="<?= $events_link ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
-                <li><a href="<?= $favorites_link ?>"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
-                <?php if ($profile_link): ?>
-                    <li><a href="<?= $profile_link ?>"><span class="menu-icon icon-user" aria-hidden="true"></span>Profil</a></li>
+                    <li><a href="<?= $settings_link ?>"><span class="menu-icon icon-settings" aria-hidden="true"></span>Ayarlar</a></li>
+                <?php else: ?>
+                    <li><a href="<?= $home_link ?>"><span class="menu-icon icon-home" aria-hidden="true"></span>Ana Sayfa</a></li>
+                    <li><a href="<?= $groups_link ?>"><span class="menu-icon icon-users" aria-hidden="true"></span>Topluluklar</a></li>
+                    <li><a href="<?= $events_link ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
+                    <li><a href="<?= BASE_PATH ?>/tas-kagit-makas"><span class="menu-icon icon-rock-paper-scissors" aria-hidden="true"></span>Taş, Kâğıt, Makas</a></li>
+                    <li><a href="<?= $login_link ?>"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
                 <?php endif; ?>
-                <li><a href="<?= $settings_link ?>"><span class="menu-icon icon-settings" aria-hidden="true"></span>Ayarlar</a></li>
             </ul>
         </div>
         <div class="sidebar-section invite">
@@ -422,61 +434,52 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
     </aside>
 
     <!-- Main Content -->
-    <main class="content-area form-centered">
+    <main id="site-content" class="content-area form-centered" tabindex="-1">
         <!-- Profile Header -->
-        <section class="profile-header">
-            <div class="profile-avatar-wrapper">
-                <!-- Avatar column only; edit button moved under username for better visual flow -->
+        <section class="profile-header profile-summary" aria-labelledby="profile-name">
+            <?php $cur = $current_user_id ? get_user($current_user_id) : null; ?>
+            <?php $is_suspended = !empty($profile_user['suspended_until']) && strtotime($profile_user['suspended_until']) > time(); ?>
+            <div class="profile-top-row">
+                <div class="profile-avatar-wrapper">
+                    <?= render_user_avatar($profile_user, 128, 'profile-avatar', false) ?>
+                </div>
+                <?php if ($is_own_profile || $current_user_id): ?>
+                <div class="profile-header-controls">
+                    <?php if ($is_own_profile): ?>
+                        <a href="<?= BASE_PATH ?>/profil/duzenle" class="green-action-button"><?= t('profile_edit_btn') ?></a>
+                    <?php else: ?>
+                        <form method="POST" class="inline-form">
+                            <input type="hidden" name="action" value="follow">
+                            <button type="submit" class="profile-primary-action <?= $is_following ? 'following' : 'profile-follow-action' ?>">
+                                <?= $is_following ? 'Kuyruğu bırak' : 'Kuyruk' ?>
+                            </button>
+                        </form>
+                        <?php if (!$is_suspended): ?>
+                            <?php require_once __DIR__ . '/modules/rock_paper_scissors.php'; ?>
+                            <?php require __DIR__ . '/templates/profile-rps-controls.php'; ?>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ($cur && $cur['role'] === 'admin' && $profile_user_id != $cur['id'] && !$is_suspended): ?>
+                        <div class="profile-moderation" role="group" aria-label="Profil yönetimi">
+                            <form method="GET" action="<?= BASE_PATH ?>/profile_ban.php" class="inline-form">
+                                <input type="hidden" name="username" value="<?= htmlspecialchars($profile_user['username']) ?>">
+                                <button type="submit" class="profile-moderation-action"><?= t('profile_ban_btn') ?></button>
+                            </form>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
             </div>
-            
+
             <div class="profile-info">
-                <div class="profile-username-wrap">
+                <div class="profile-name-row">
+                    <h1 id="profile-name" class="profile-username" title="@<?= htmlspecialchars($profile_user['username'], ENT_QUOTES, 'UTF-8') ?>">@<?= htmlspecialchars($profile_user['username']) ?></h1>
+                    <?php if (is_user_premium($profile_user_id)): ?>
+                        <span class="premium-star" role="img" aria-label="Premium">⭐</span>
+                    <?php endif; ?>
+                </div>
 
-                    <!-- ROW 1: username + inline meta (left) | edit/follow/admin (right) -->
-                    <div class="profile-identity-row">
-                        <div class="profile-identity-left">
-                            <h1 class="profile-username">@<?= htmlspecialchars($profile_user['username']) ?></h1>
-                            <?php if (is_user_premium($profile_user_id)): ?>
-                                <span class="premium-star">⭐</span>
-                            <?php endif; ?>
-                            <a class="profile-rss-link btn-compact btn-outline" href="<?= BASE_PATH ?>/user/<?= rawurlencode($profile_user['username']) ?>/rss.xml" rel="alternate" type="application/rss+xml" title="<?= htmlspecialchars($profile_user['username'] . ' — RSS', ENT_QUOTES, 'UTF-8') ?>">RSS</a>
-                            <span class="online-status">
-                                <span class="status-dot <?= (!empty($profile_user['is_online'])) ? 'online' : 'offline' ?>"></span>
-                                <span class="small muted"><?= (!empty($profile_user['is_online'])) ? 'Çevrimiçi' : 'Çevrimdışı' ?></span>
-                            </span>
-                        </div>
-                        <div class="profile-action-buttons">
-                            <?php if ($is_own_profile): ?>
-                                <a href="<?= BASE_PATH ?>/profil/duzenle" class="edit-profile-btn"><?= t('profile_edit_btn') ?></a>
-                            <?php endif; ?>
-                            <?php if (!$is_own_profile && $current_user_id): ?>
-                                <form method="POST" class="inline-form">
-                                    <input type="hidden" name="action" value="follow">
-                                    <button type="submit" class="follow-btn-compact <?= $is_following ? 'following' : '' ?>">
-                                        <?= $is_following ? 'kuyruğu bırak' : 'kuyruk' ?>
-                                    </button>
-                                </form>
-                            <?php endif; ?>
-                            <?php $cur = get_user($current_user_id); ?>
-                            <?php $is_suspended = !empty($profile_user['suspended_until']) && strtotime($profile_user['suspended_until']) > time(); ?>
-                            <?php if ($cur && $cur['role'] === 'admin' && $profile_user_id != $cur['id']): ?>
-                                <?php if (!$is_suspended): ?>
-                                    <form method="GET" action="<?= BASE_PATH ?>/profile_ban.php" class="inline-form">
-                                        <input type="hidden" name="username" value="<?= htmlspecialchars($profile_user['username']) ?>">
-                                        <button type="submit" class="btn-compact btn-warning-compact"><?= t('profile_ban_btn') ?></button>
-                                    </form>
-                                <?php else: ?>
-                                    <form method="POST" action="<?= BASE_PATH ?>/api/admin_unsuspend_user.php" class="inline-form">
-                                        <input type="hidden" name="user_id" value="<?= $profile_user_id ?>">
-                                        <button type="submit" class="btn-compact">Kaldır</button>
-                                    </form>
-                                    <span class="suspended-badge-compact">Suspended until <?= htmlspecialchars($profile_user['suspended_until']) ?></span>
-                                <?php endif; ?>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <!-- ROW 2: badges only (custom premium + tier) -->
+                    <!-- Preserve earned, rookie, and custom badges. -->
                     <?php
                         $custom_badge = is_user_premium($profile_user_id) ? get_user_custom_badge($profile_user_id) : null;
                         $color_map = [
@@ -504,24 +507,41 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                     </div>
                     <?php endif; ?>
 
-                </div>
-                
                 <?php if (!empty($profile_user['bio'])): ?>
                     <p class="profile-bio"><?= nl2br(htmlspecialchars($profile_user['bio'])) ?></p>
                 <?php endif; ?>
                 
-                <p class="profile-joined">
-                    Katilim: <?= date('d.m.Y', strtotime($profile_user['created_at'])) ?>
-                </p>
+                <div class="profile-meta">
+                    <span class="profile-joined">Katılım: <?= date('d.m.Y', strtotime($profile_user['created_at'])) ?></span>
+                    <span class="online-status">
+                        <span class="status-dot <?= !empty($profile_user['is_online']) ? 'online' : 'offline' ?>" aria-hidden="true"></span>
+                        <span><?= !empty($profile_user['is_online']) ? 'Çevrimiçi' : 'Çevrimdışı' ?></span>
+                    </span>
+                    <a class="profile-feed-link" href="<?= BASE_PATH ?>/user/<?= rawurlencode($profile_user['username']) ?>/rss.xml" rel="alternate" type="application/rss+xml" title="<?= htmlspecialchars($profile_user['username'] . ' — RSS', ENT_QUOTES, 'UTF-8') ?>">RSS</a>
+                </div>
                 
-                <div class="profile-stats">
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_posts&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
-                        <span class="stat-value"><?= count($all_posts) ?></span>
-                        <span class="stat-label">Gonderi</span>
+                <div class="profile-stats profile-social-stats">
+                    <a href="<?= following_url($profile_user['username']) ?>" class="stat">
+                        <span class="stat-value"><?= $following_count ?></span>
+                        <span class="stat-label">Kuyruktaki</span>
                     </a>
-                    <a href="<?= BASE_PATH ?>/search.php?view=user_polls&username=<?= rawurlencode($profile_user['username']) ?>" class="stat">
+                    <a href="<?= followers_url($profile_user['username']) ?>" class="stat">
+                        <span class="stat-value"><?= $followers_count ?></span>
+                        <span class="stat-label">Kuyrukta</span>
+                    </a>
+                </div>
+                <div class="profile-stats profile-content-stats">
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_posts'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
+                        <span class="stat-value"><?= $profile_posts_total ?></span>
+                        <span class="stat-label">Gönderi</span>
+                    </a>
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_polls'), ENT_QUOTES, 'UTF-8') ?>" class="stat">
                         <span class="stat-value"><?= $polls_count ?></span>
                         <span class="stat-label">Anket</span>
+                    </a>
+                    <a href="<?= htmlspecialchars(user_content_search_url($profile_user['username'], 'user_articles'), ENT_QUOTES, 'UTF-8') ?>" class="stat" aria-label="<?= $journals_count ?> günlük">
+                        <span class="stat-value"><?= $journals_count ?></span>
+                        <span class="stat-label">Günlük</span>
                     </a>
                     <?php if ($photos_count > 0 || $is_own_profile): ?>
                     <a href="<?= BASE_PATH ?>/fotograf/<?= rawurlencode($profile_user['username']) ?>" class="stat">
@@ -529,19 +549,22 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                         <span class="stat-label">Fotoğraf</span>
                     </a>
                     <?php endif; ?>
-                    <a href="<?= followers_url($profile_user['username']) ?>" class="stat">
-                        <span class="stat-value"><?= $followers_count ?></span>
-                        <span class="stat-label">Kuyrukta</span>
-                    </a>
-                    <a href="<?= following_url($profile_user['username']) ?>" class="stat">
-                        <span class="stat-value"><?= $following_count ?></span>
-                        <span class="stat-label">Kuyruktaki</span>
-                    </a>
                 </div>
             </div>
-            
-            <div class="profile-actions">
+
+            <?php if ($cur && $cur['role'] === 'admin' && $profile_user_id != $cur['id'] && $is_suspended): ?>
+                <div class="profile-moderation" role="group" aria-label="Profil yönetimi">
+                    <form method="POST" action="<?= BASE_PATH ?>/api/admin_unsuspend_user.php" class="inline-form">
+                        <input type="hidden" name="user_id" value="<?= $profile_user_id ?>">
+                        <button type="submit" class="profile-moderation-action">Kaldır</button>
+                    </form>
+                    <span>Askıya alınma bitişi: <?= htmlspecialchars($profile_user['suspended_until']) ?></span>
+                </div>
+            <?php endif; ?>
+        </section>
+
                 <?php if ($is_own_profile): ?>
+            <div class="profile-composer">
                     <!-- Post Creation Form on Profile (allow long posts and auto-splitting like index) -->
                     <div class="post-form-container">
                         <?php $trending_tags = get_trending_tags(8); // show small set near the composer ?>
@@ -573,22 +596,6 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
 
                         <form method="POST" class="post-form" id="composer-form">
                             <input type="hidden" name="action" value="create_post">
-                            <div class="post-toolbar" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
-                                <div style="display:flex;gap:6px;">
-                                    <button type="submit" name="insert_type" value="tag" class="btn-small">#</button>
-                                    <button type="submit" name="insert_type" value="link" class="btn-small">Link</button>
-                                    <button type="submit" name="insert_type" value="spoiler" class="btn-small">Ekstra</button>
-                                    <button type="submit" name="insert_type" value="kod" class="btn-small">Kod</button>
-                                    <?php if (!is_user_creation_restricted($current_user_id)): ?>
-                                        <a href="<?= BASE_PATH ?>/anket/olustur" class="btn-small">Anket</a>
-                                        <a href="<?= BASE_PATH ?>/tahlil/olustur" class="btn-small">Tahlil</a>
-                                        <a href="<?= BASE_PATH ?>/fotograf-yukle?context=profile" class="btn-small">📷 Fotoğraf</a>
-                                    <?php else: ?>
-                                        <span class="btn-small muted" title="Yeni hesaplar için devre dışı">Anket</span>
-                                        <span class="btn-small muted" title="Yeni hesaplar için devre dışı">Tahlil</span>
-                                    <?php endif; ?>
-                                </div>
-                            </div>
                             <?php $prefill = !$is_own_profile ? '@' . htmlspecialchars($profile_user['username']) . ' ' : ''; ?>
                             <textarea name="content" placeholder="bugün ne düşünüyorsun?" required><?= sanitize_input($_POST['content'] ?? get_draft($current_user_id)) ?></textarea>
 
@@ -604,34 +611,46 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                             <?php if (!empty($preview_html)): ?>
                                 <div class="post-preview" style="border:1px solid #eee;padding:12px;margin-top:8px;background:#fafafa;"><?= $preview_html ?></div>
                             <?php endif; ?>
-
-                            <?php if (!empty($show_upgrade_cta)): ?>
-                                <div class="upgrade-cta"><?= $errors ? implode('<br>', array_map('htmlspecialchars', $errors)) : '' ?></div>
-                            <?php endif; ?>
-                            <div class="post-form-actions">
-                                <?php if (get_user_post_limit($current_user_id) == 0): ?>
-                                    <span class="char-count">Sınırsız (Premium)</span>
-                                <?php else: ?>
-                                    <span class="char-count">En fazla <?= MAX_POST_LENGTH ?> karakter</span>
-                                <?php endif; ?>
-                                <div class="post-actions-buttons">
-                                    <button type="submit" name="preview" value="1" class="btn-outline" <?php if (trim((string)($_POST['content'] ?? get_draft($current_user_id))) === '') echo 'disabled'; ?>>Önizleme</button>
+                            <div class="post-toolbar">
+                                <div class="toolbar-actions">
+                                    <button type="submit" name="insert_type" value="link" class="btn-small composer-tool" title="Link" aria-label="Link"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#link"></use></svg></button>
+                                    <button type="submit" name="insert_type" value="spoiler" class="btn-small composer-tool" title="Ekstra (Spoiler / Referans)" aria-label="Ekstra (Spoiler / Referans)"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#extra"></use></svg></button>
+                                    <button type="submit" name="insert_type" value="kod" class="btn-small composer-tool" title="Kod" aria-label="Kod"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#code"></use></svg></button>
+                                    <?php if (!is_user_creation_restricted($current_user_id)): ?>
+                                        <a href="<?= BASE_PATH ?>/anket/olustur" class="btn-small composer-tool" title="Anket" aria-label="Anket"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></a>
+                                        <a href="<?= BASE_PATH ?>/tahlil/olustur" class="btn-small composer-tool" title="Tahlil" aria-label="Tahlil"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></a>
+                                        <a href="<?= BASE_PATH ?>/gunluk/olustur" class="btn-small composer-tool" title="Günlük" aria-label="Günlük"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></a>
+                                        <a href="<?= BASE_PATH ?>/fotograf-yukle?context=profile" class="btn-small composer-tool" title="Fotoğraf" aria-label="Fotoğraf"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#photo"></use></svg></a>
+                                    <?php else: ?>
+                                        <button type="button" class="btn-small composer-tool muted" disabled title="Anket — Yeni hesaplar için devre dışı" aria-label="Anket — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></button>
+                                        <button type="button" class="btn-small composer-tool muted" disabled title="Tahlil — Yeni hesaplar için devre dışı" aria-label="Tahlil — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></button>
+                                        <button type="button" class="btn-small composer-tool muted" disabled title="Günlük — Yeni hesaplar için devre dışı" aria-label="Günlük — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></button>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="composer-primary-actions">
+                                    <button type="submit" name="preview" value="1" class="btn-small composer-tool" title="Önizleme" aria-label="Önizleme" <?php if (trim((string)($_POST['content'] ?? get_draft($current_user_id))) === '') echo 'disabled'; ?>><svg class="composer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
                                     <?php if (is_user_premium($current_user_id) || is_admin()): ?>
-                                        <button type="submit" name="schedule_mode" value="1" class="btn-outline">Zamanla</button>
+                                        <button type="submit" name="schedule_mode" value="1" class="btn-small composer-tool" title="Zamanla" aria-label="Zamanla"><svg class="composer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
                                     <?php endif; ?>
                                     <button type="submit" name="publish" value="1" class="btn-post">Paylaş</button>
                                 </div>
                             </div>
+
+                            <?php if (!empty($show_upgrade_cta)): ?>
+                                <div class="upgrade-cta"><?= $errors ? implode('<br>', array_map('htmlspecialchars', $errors)) : '' ?></div>
+                            <?php endif; ?>
+                            <?php if (get_user_post_limit($current_user_id) != 0): ?>
+                                <div class="composer-limit">
+                                    <span class="char-count">En fazla <?= MAX_POST_LENGTH ?> karakter</span>
+                                </div>
+                            <?php endif; ?>
                         </form>
                     </div>
-                <?php endif; ?>
-
-                <!-- Controls moved next to username for compact layout -->
             </div>
-        </section>
+                <?php endif; ?>
         
         <!-- User's Posts and Group Posts (merged by timestamp) -->
-        <section class="profile-posts">
+        <section class="profile-posts" id="profile-posts">
             <h2 class="section-title"><?= $is_own_profile ? 'Gonderilerim' : '@' . htmlspecialchars($profile_user['username']) . '\'nin Gonderileri' ?></h2>
             
             <?php if (empty($all_posts)): ?>
@@ -653,48 +672,50 @@ $_profile_is_rookie = empty($profile_user['is_approved']);
                 <?php endforeach; ?>
                 </div>
             <?php endif; ?>
+            <?php require __DIR__ . '/templates/profile-pagination.php'; ?>
         </section>
-        
-        <!-- User's Group Posts -->
-        <?php if (!empty($group_posts)): ?>
-        <section class="profile-posts">
-            <h2 class="section-title"><?= $is_own_profile ? 'Grup Gonderilerim' : '@' . htmlspecialchars($profile_user['username']) . '\'nin Grup Gonderileri' ?></h2>
-            <div class="posts-feed">
-                <?php foreach ($group_posts as $gp): ?>
-                    <?php require __DIR__ . '/templates/group-post-card.php'; ?>
-                <?php endforeach; ?>
-            </div>
-        </section>
-        <?php endif; ?>
     </main>
 
     <!-- Right Sidebar -->
     <aside class="sidebar sidebar-right">
         <div class="sidebar-section">
-            <div class="sidebar-title">Profil Bilgileri</div>
-            <div class="sidebar-meta">
-                <p class="meta-row"><strong>Kullanıcı:</strong> @<?= htmlspecialchars($profile_user['username']) ?></p>
-                <?php if (!empty($profile_user['is_premium']) && ($is_own_profile || is_admin())): ?>
-                    <p class="meta-row"><strong>Etkinlik Kodu:</strong> <code><?= htmlspecialchars($profile_user['event_code'] ?? get_or_create_event_code($profile_user['id'])) ?></code></p>
+            <div class="sidebar-title">Kuyruktakiler</div>
+            <?php if (!empty($profile_following)): ?>
+                <div class="profile-sidebar-avatars">
+                    <?php foreach (array_slice($profile_following, 0, 12) as $followed_user): ?>
+                        <?= render_user_avatar($followed_user, 40, 'profile-sidebar-avatar') ?>
+                    <?php endforeach; ?>
+                </div>
+                <?php if (count($profile_following) > 12): ?>
+                    <a class="profile-sidebar-more" href="<?= following_url($profile_user['username']) ?>">Tümünü gör</a>
                 <?php endif; ?>
-                <p class="meta-row"><strong>Gönderi:</strong> <?= count($all_posts) ?> <span class="muted">· Anket: <?= $polls_count ?> · <a href="<?= BASE_PATH ?>/fotograf/<?= rawurlencode($profile_user['username']) ?>">Fotoğraf: <?= $photos_count ?></a></span></p>
-                <p class="meta-row">Kuyrukta <?= $followers_count ?></p>
-                <p class="meta-row">Kuyruktaki <?= $following_count ?></p>
-            </div>
+            <?php else: ?>
+                <p class="profile-sidebar-empty">Henüz kimseyi takip etmiyor.</p>
+            <?php endif; ?>
         </div>
         <div class="sidebar-section">
-            <div class="sidebar-title">Hakkında</div>
-            <div class="sidebar-meta">
-                <?php if (!empty($profile_user['bio'])): ?>
-                    <p class="meta-row"><?= nl2br(htmlspecialchars($profile_user['bio'])) ?></p>
-                <?php else: ?>
-                    <p class="meta-row">Bu kullanıcı hakkında bilgi yok.</p>
+            <div class="sidebar-title">Üye Olduğu Topluluklar</div>
+            <?php if (!empty($profile_groups)): ?>
+                <div class="profile-sidebar-avatars">
+                    <?php foreach (array_slice($profile_groups, 0, 12) as $group): ?>
+                        <?= render_group_avatar($group, 40, 'profile-sidebar-group-avatar', true) ?>
+                    <?php endforeach; ?>
+                </div>
+                <?php if (count($profile_groups) > 12): ?>
+                    <details class="profile-sidebar-expansion">
+                        <summary class="profile-sidebar-more">Tümünü gör</summary>
+                        <div class="profile-sidebar-avatars">
+                            <?php foreach (array_slice($profile_groups, 12) as $group): ?>
+                                <?= render_group_avatar($group, 40, 'profile-sidebar-group-avatar', true) ?>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
                 <?php endif; ?>
-                <p class="meta-row">Kayıt: <?= date('d.m.Y', strtotime($profile_user['created_at'])) ?></p>
-            </div>
+            <?php else: ?>
+                <p class="profile-sidebar-empty">Henüz bir topluluğa üye değil.</p>
+            <?php endif; ?>
         </div>
     </aside>
 </div>
 
-<?php error_log('profile.php: reached footer for profile_user_id=' . intval($profile_user_id)); require_once __DIR__ . '/includes/footer.php'; ?>
-
+<?php require_once __DIR__ . '/includes/footer.php'; ?>

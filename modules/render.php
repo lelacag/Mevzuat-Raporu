@@ -1,7 +1,64 @@
 <?php
 // render module
+if (!function_exists('get_post_card_authors')) {
+    function get_post_card_authors(array $user_ids): array {
+        static $authors = [];
+        $ids = array_values(array_unique(array_filter(array_map('intval', $user_ids))));
+        $missing = array_values(array_filter($ids, fn($id) => !array_key_exists($id, $authors)));
+        if ($missing) {
+            $ph = implode(',', array_fill(0, count($missing), '?'));
+            $users = query(
+                "SELECT id, username, profile_image, is_online, show_online_indicator, role, is_approved, is_premium, premium_until
+                 FROM users WHERE id IN ($ph) AND deleted_at IS NULL", $missing
+            )->fetchAll(PDO::FETCH_ASSOC);
+            $badges = query(
+                "SELECT ub.user_id, b.* FROM user_badges ub JOIN badges b ON ub.badge_id = b.id
+                 WHERE ub.user_id IN ($ph) ORDER BY b.min_likes DESC", $missing
+            )->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($missing as $id) {
+                $authors[$id] = ['user' => null, 'rookie' => false, 'tier' => null, 'premium' => false, 'custom_badge' => null];
+            }
+            $premium_ids = [];
+            foreach ($users as $user) {
+                $id = (int)$user['id'];
+                $premium = $user['role'] === 'admin' || (!empty($user['is_premium'])
+                    && (empty($user['premium_until']) || strtotime($user['premium_until']) > time()));
+                if (!$premium && !empty($user['is_premium'])) {
+                    // Preserve expiry cleanup without repeating premium lookups for active accounts.
+                    is_user_premium($id);
+                }
+                $authors[$id]['user'] = $user;
+                $authors[$id]['rookie'] = empty($user['is_approved']) && $user['role'] === 'rookie';
+                $authors[$id]['premium'] = $premium;
+                if ($premium) $premium_ids[] = $id;
+            }
+            foreach ($badges as $badge) {
+                $id = (int)$badge['user_id'];
+                if (!$authors[$id]['user']) continue;
+                if ($badge['slug'] === 'yeni-gelen') {
+                    if (empty($authors[$id]['user']['is_approved'])) $authors[$id]['rookie'] = true;
+                } elseif (!empty($authors[$id]['user']['is_approved']) && $authors[$id]['tier'] === null) {
+                    $authors[$id]['tier'] = $badge;
+                }
+            }
+            if ($premium_ids) {
+                $ph = implode(',', array_fill(0, count($premium_ids), '?'));
+                $custom_badges = query(
+                    "SELECT user_id, badge_text, badge_color FROM user_custom_badges
+                     WHERE user_id IN ($ph) AND status = 'approved' ORDER BY id DESC", $premium_ids
+                )->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($custom_badges as $badge) {
+                    $id = (int)$badge['user_id'];
+                    if ($authors[$id]['custom_badge'] === null) $authors[$id]['custom_badge'] = $badge;
+                }
+            }
+        }
+        return array_intersect_key($authors, array_flip($ids));
+    }
+}
+
 if (!function_exists('render_sparkline_svg')) {
-    function render_sparkline_svg(array $data, $width = 420, $height = 80, $color = '#5a9a3c') {
+    function render_sparkline_svg(array $data, $width = 420, $height = 80, $color = '#407b28') {
         if (empty($data)) {
             return '<div class="card-box padded">No data</div>';
         }
@@ -34,7 +91,7 @@ if (!function_exists('render_sparkline_svg')) {
 }
 
 if (!function_exists('render_bar_chart_svg')) {
-    function render_bar_chart_svg(array $items, $width = 360, $bar_height = 18, $color = '#5a9a3c') {
+    function render_bar_chart_svg(array $items, $width = 360, $bar_height = 18, $color = '#407b28') {
         if (empty($items)) return '<div class="card-box padded">Veri yok</div>';
         $max = max(array_column($items, 'value')) ?: 1;
         $label_w = 80; $gap = 8; $inner_w = max(40, $width - $label_w - 40);

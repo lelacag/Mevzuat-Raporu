@@ -1,0 +1,2 @@
+ALTER TABLE events
+    ADD COLUMN recurrence VARCHAR(10) NULL DEFAULT NULL;

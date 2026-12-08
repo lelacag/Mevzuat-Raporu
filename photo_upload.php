@@ -12,28 +12,68 @@
 
 // ─── Helpers (defined before any output so tmpimg handler can call them) ──────
 
+function _photo_uploaded_files(array $field): array {
+    $files = [];
+    foreach ((array)($field['error'] ?? []) as $index => $error) {
+        $file = ['error' => $error];
+        foreach (['name', 'tmp_name', 'size'] as $key) {
+            $values = (array)($field[$key] ?? []);
+            if (!isset($values[$index]) || !is_scalar($values[$index])) {
+                return [];
+            }
+            $file[$key] = $values[$index];
+        }
+        $files[] = $file;
+    }
+    return $files;
+}
+
+function _photo_ini_bytes(string $setting): int {
+    $value = trim((string)ini_get($setting));
+    $unit = strtolower(substr($value, -1));
+    $multipliers = ['k' => 1024, 'm' => 1048576, 'g' => 1073741824];
+    return (int)$value * ($multipliers[$unit] ?? 1);
+}
+
+function _photo_draft_files(array $draft): array {
+    return $draft['files'] ?? (isset($draft['tmp_path']) ? [$draft] : []);
+}
+
+function _photo_draft_path(array $file): ?string {
+    $base = realpath(__DIR__ . '/tmp/photo_drafts');
+    $path = realpath(__DIR__ . '/' . ltrim((string)($file['tmp_path'] ?? ''), '/'));
+    return $base && $path && strpos($path, $base . DIRECTORY_SEPARATOR) === 0 && is_file($path)
+        ? $path : null;
+}
+
+function _photo_discard_draft(array $draft): void {
+    foreach (_photo_draft_files($draft) as $file) {
+        $path = _photo_draft_path($file);
+        if ($path !== null) @unlink($path);
+    }
+}
+
 function _serve_photo_draft(): void {
     $draft = $_SESSION['photo_draft'] ?? null;
     if (!$draft) { http_response_code(404); echo 'Not Found'; return; }
 
     $token = $_GET['token'] ?? '';
-    if (!$token || !hash_equals((string)($draft['token'] ?? ''), $token)) {
+    if (!is_string($token) || $token === '' || !hash_equals((string)($draft['token'] ?? ''), $token)) {
         http_response_code(403); echo 'Forbidden'; return;
     }
     if (isset($draft['expires']) && time() > $draft['expires']) {
         http_response_code(410); echo 'Gone'; return;
     }
 
-    $base = realpath(__DIR__ . '/tmp/photo_drafts');
-    if (!$base) { http_response_code(404); echo 'Not Found'; return; }
-
-    $full = realpath(__DIR__ . '/' . ltrim((string)($draft['tmp_path'] ?? ''), '/'));
-    if (!$full || strpos($full, $base . DIRECTORY_SEPARATOR) !== 0 || !is_file($full)) {
+    $index = filter_var($_GET['photo'] ?? 0, FILTER_VALIDATE_INT);
+    $file = $index === false ? [] : (_photo_draft_files($draft)[$index] ?? []);
+    $full = _photo_draft_path($file);
+    if (!$full) {
         http_response_code(404); echo 'Not Found'; return;
     }
 
     $allowed_mimes = ['image/jpeg', 'image/png'];
-    $mime = $draft['mime'] ?? 'image/jpeg';
+    $mime = $file['mime'] ?? 'image/jpeg';
     if (!in_array($mime, $allowed_mimes, true)) {
         http_response_code(403); echo 'Forbidden'; return;
     }
@@ -450,7 +490,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'tmpimg') {
 // ─── Normal page flow ─────────────────────────────────────────────────────────
 $page_title = 'Fotoğraf Yükle';
 require_once __DIR__ . '/includes/config.php';
-$extra_head = '<link rel="stylesheet" href="' . BASE_PATH . '/assets/css/photos.css">';
+$extra_head = '<link rel="stylesheet" href="' . BASE_PATH . '/assets/css/photos.css?v=' . filemtime(__DIR__ . '/assets/css/photos.css') . '">';
 require_once __DIR__ . '/includes/header.php';
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -468,7 +508,7 @@ $group = null;
 if ($context === 'group' && $group_id > 0) {
     $pdo   = db_connect();
     $gstmt = $pdo->prepare(
-        "SELECT gt.id, gt.name, gt.slug FROM groups_table gt
+        "SELECT gt.id, gt.name, gt.slug, COALESCE(gt.is_private, 0) AS is_private FROM groups_table gt
          JOIN group_members gm ON gm.group_id = gt.id
          WHERE gt.id = ? AND gm.user_id = ? LIMIT 1"
     );
@@ -482,10 +522,10 @@ if ($context === 'group' && $group_id > 0) {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const PHOTO_FREE_LIMIT         = 10;
-const PHOTO_MIN_PIXELS         = 800000;
 const PHOTO_MAX_PIXELS         = 25000000; // ~25 MP — caps GD decompression RAM
 const PHOTO_MAX_SIDE           = 10000;    // reject pathological dimensions
 const PHOTO_MAX_BYTES          = 8 * 1024 * 1024; // 8 MB hard cap
+const PHOTO_MAX_PER_POST       = 4;
 const PHOTO_LICENCE            = 'Mevzuat Raporu';
 const PHOTO_ALLOWED_MIMES      = ['image/jpeg', 'image/png'];
 const PHOTO_ALLOWED_EXTS       = ['jpg', 'jpeg', 'png'];
@@ -501,7 +541,12 @@ const PHOTO_RATE_IP            = 20;   // preview attempts per hour per IP
 $is_premium    = function_exists('is_user_premium') ? is_user_premium($current_user_id) : false;
 $is_admin_usr  = function_exists('is_admin') ? is_admin() : false;
 $current_count = photo_count_for_user($current_user_id);
-$at_limit      = !$is_premium && !$is_admin_usr && $current_count >= PHOTO_FREE_LIMIT;
+$selection_limit = $is_premium || $is_admin_usr
+    ? PHOTO_MAX_PER_POST : max(0, min(PHOTO_MAX_PER_POST, PHOTO_FREE_LIMIT - $current_count));
+$at_limit = $selection_limit === 0;
+$php_file_limit = _photo_ini_bytes('upload_max_filesize');
+$file_limit = $php_file_limit > 0 ? min(PHOTO_MAX_BYTES, $php_file_limit) : PHOTO_MAX_BYTES;
+$request_limit = _photo_ini_bytes('post_max_size');
 
 $step   = (int)($_GET['step'] ?? 1);
 $action = $_POST['action'] ?? '';
@@ -515,35 +560,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 // ─── Detect PHP-level POST oversize (post_max_size exceeded) ─────────────────
 // When this happens PHP silently empties $_POST and $_FILES, hiding the cause.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST)) {
-    $cl     = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    $pm_raw = trim((string)ini_get('post_max_size'));
-    $pm     = (int)$pm_raw;
-    if ($pm_raw !== '') {
-        $last = strtolower(substr($pm_raw, -1));
-        if ($last === 'g') $pm = (int)$pm_raw * 1073741824;
-        elseif ($last === 'm') $pm = (int)$pm_raw * 1048576;
-        elseif ($last === 'k') $pm = (int)$pm_raw * 1024;
-    }
-    if ($cl > 0 && $cl > $pm) {
-        $errors[] = 'Fotoğraf boyutu çok büyük (maksimum ' . round($pm / 1048576) . ' MB). Lütfen daha küçük bir dosya seçin veya fotoğrafı sıkıştırın.';
+    if ($request_limit > 0 && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $request_limit) {
+        $errors[] = 'Fotoğrafların toplam boyutu çok büyük (yükleme sınırı: ' . round($request_limit / 1048576, 2) . ' MB). Daha az veya daha küçük fotoğraflar seçin.';
     }
 }
 
 // Expire stale draft
 $draft = $_SESSION['photo_draft'] ?? null;
 if ($draft && isset($draft['expires']) && time() > $draft['expires']) {
-    if (!empty($draft['tmp_path'])) {
-        @unlink(__DIR__ . '/' . ltrim($draft['tmp_path'], '/'));
-    }
+    _photo_discard_draft($draft);
     unset($_SESSION['photo_draft']);
     $draft = null;
 }
 
 // ─── POST: action=restart ─────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'restart') {
-    if ($draft && !empty($draft['tmp_path'])) {
-        @unlink(__DIR__ . '/' . ltrim($draft['tmp_path'], '/'));
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        exit;
     }
+    if ($draft) _photo_discard_draft($draft);
     unset($_SESSION['photo_draft']);
     $qs = $context === 'group' && $group
         ? '?context=group&group_id=' . (int)$group['id']
@@ -553,75 +589,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'restart') {
 }
 
 // ─── POST: action=preview (Step 1 → 2) ───────────────────────────────────────
-// Order: CSRF → rate → lock → size → magic → MIME → ext → dimensions → EXIF
+// Order: CSRF → rate → lock → size → magic → MIME → ext → dimensions
 //        → session_write_close → GD re-encode → ClamAV (timeout) → draft → redirect
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
     $upload_locks = ['user' => null, 'global' => null, 'ok' => false, 'reason' => ''];
     $session_closed_for_heavy = false;
-    $scanned = false;
-    $exif_data = [];
-    $tmp_path  = '';
-    $orig_name = '';
-    $ext       = '';
-    $mime      = '';
-    $file_size = 0;
+    $staged = [];
+    $files = _photo_uploaded_files($_FILES['photo_file'] ?? []);
 
-    try {
-        @set_time_limit(PHOTO_PREVIEW_TIME_LIMIT);
-
-        if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
-            $errors[] = 'Geçersiz istek. Lütfen tekrar deneyin.';
-        }
-
-        // Rate limits (user + IP) before any heavy work
-        if (empty($errors) && function_exists('check_rate_limit')) {
-            $rate_max = ($is_premium || $is_admin_usr) ? PHOTO_RATE_PREMIUM : PHOTO_RATE_FREE;
-            $uid_key  = (string)(int)$current_user_id;
-            $ip       = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-            if (!check_rate_limit('photo_preview', $uid_key, $rate_max, PHOTO_RATE_WINDOW)) {
-                error_log('photo_upload: rate_limit user=' . $uid_key);
-                $errors[] = 'Çok fazla yükleme denemesi yaptınız. Lütfen bir süre sonra tekrar deneyin.';
-            } elseif (!check_rate_limit('photo_preview_ip', $ip, PHOTO_RATE_IP, PHOTO_RATE_WINDOW)) {
-                error_log('photo_upload: rate_limit ip user=' . $uid_key);
-                $errors[] = 'Bu ağdan çok fazla yükleme denemesi var. Lütfen bir süre sonra tekrar deneyin.';
-            }
-        }
-
-        if (empty($errors) && $at_limit) {
-            $errors[] = PHOTO_FREE_LIMIT . ' fotoğraf limitine ulaştınız. Daha fazla yüklemek için premium üye olun.';
-        }
-
-        // Concurrency locks (1 per user + global slots)
-        if (empty($errors)) {
-            $upload_locks = _photo_acquire_upload_locks((int)$current_user_id);
-            if (empty($upload_locks['ok'])) {
-                $why = (string)($upload_locks['reason'] ?? 'busy');
-                error_log('photo_upload: lock_fail reason=' . $why . ' user=' . (int)$current_user_id);
-                // open_fail used to look like "busy" forever when root left unwritable *.lock files
-                if ($why === 'open_fail') {
-                    $errors[] = 'Yükleme kilidi oluşturulamadı. Lütfen tekrar deneyin; sorun sürerse site yöneticisine bildirin.';
-                } else {
-                    $errors[] = 'Sunucu meşgul, lütfen birkaç saniye sonra tekrar deneyin.';
-                }
-            }
-        }
-
-        $file_err = $_FILES['photo_file']['error'] ?? UPLOAD_ERR_NO_FILE;
+    $stage_file = static function (array $file) use (&$errors, &$session_closed_for_heavy, $current_user_id, $file_limit): ?array {
+        $ext = '';
+        $mime = '';
+        $file_size = (int)$file['size'];
+        $file_err = $file['error'];
         if (empty($errors) && $file_err !== UPLOAD_ERR_OK) {
             $errors[] = ($file_err === UPLOAD_ERR_INI_SIZE || $file_err === UPLOAD_ERR_FORM_SIZE)
-                ? 'Dosya boyutu çok büyük (maksimum ' . round(PHOTO_MAX_BYTES / 1048576) . ' MB). Lütfen daha küçük bir dosya seçin.'
+                ? 'Dosya boyutu çok büyük (maksimum ' . round($file_limit / 1048576, 2) . ' MB). Lütfen daha küçük bir dosya seçin.'
                 : 'Lütfen bir fotoğraf dosyası seçin.';
         }
 
         if (empty($errors)) {
-            $file_size = (int)($_FILES['photo_file']['size'] ?? 0);
-            if ($file_size <= 0 || $file_size > PHOTO_MAX_BYTES) {
-                $errors[] = 'Dosya boyutu çok büyük (maksimum ' . round(PHOTO_MAX_BYTES / 1048576) . ' MB). Lütfen daha küçük bir dosya seçin.';
+            if ($file_size <= 0 || $file_size > $file_limit) {
+                $errors[] = 'Dosya boyutu çok büyük (maksimum ' . round($file_limit / 1048576, 2) . ' MB). Lütfen daha küçük bir dosya seçin.';
             }
         }
 
-        $tmp_path  = (string)($_FILES['photo_file']['tmp_name'] ?? '');
-        $orig_name = (string)($_FILES['photo_file']['name'] ?? '');
+        $tmp_path  = (string)$file['tmp_name'];
+        $orig_name = (string)$file['name'];
 
         if (empty($errors) && ($tmp_path === '' || !is_uploaded_file($tmp_path))) {
             $errors[] = 'Lütfen bir fotoğraf dosyası seçin.';
@@ -636,7 +630,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
             $finfo = finfo_open(FILEINFO_MIME_TYPE);
             $mime  = $finfo ? (string)finfo_file($finfo, $tmp_path) : '';
             if ($finfo) {
-                finfo_close($finfo);
+                unset($finfo);
             }
             if (!$mime || !in_array($mime, PHOTO_ALLOWED_MIMES, true)) {
                 $errors[] = 'Yalnızca JPEG veya PNG formatındaki fotoğraflar kabul edilmektedir.';
@@ -650,7 +644,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
             }
         }
 
-        // Dimensions before EXIF/GD (min + max MP + max side)
+        // Dimensions before GD (max MP + max side; no minimum resolution)
         if (empty($errors)) {
             $img_size = @getimagesize($tmp_path);
             if (!$img_size || empty($img_size[0]) || empty($img_size[1])) {
@@ -663,89 +657,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
                     $errors[] = 'Fotoğraf kenar uzunluğu çok büyük (maksimum ' . PHOTO_MAX_SIDE . ' px).';
                 } elseif ($pixels > PHOTO_MAX_PIXELS) {
                     $errors[] = 'Fotoğraf çözünürlüğü çok yüksek (maksimum ~' . round(PHOTO_MAX_PIXELS / 1000000) . ' MP). Lütfen daha küçük bir görüntü yükleyin.';
-                } elseif ($pixels < PHOTO_MIN_PIXELS) {
-                    $errors[] = 'Fotoğrafın çözünürlüğü çok düşük. Lütfen kameradan alınan yüksek çözünürlüklü bir fotoğraf yükleyin.';
-                }
-            }
-        }
-
-        // EXIF camera/scanner policy (after we know it is a bounded image)
-        if (empty($errors)) {
-            $raw_exif = @exif_read_data($tmp_path, 'IFD0,EXIF,GPS', true);
-            if (empty($raw_exif)) {
-                $errors[] = 'Bu fotoğraf bir dijital kamera veya tarayıcıdan gelmediği için kabul edilemiyor. '
-                          . 'Lütfen doğrudan kameradan veya yüksek çözünürlüklü tarayıcıdan elde edilmiş bir fotoğraf yükleyin.';
-            } else {
-                $make  = isset($raw_exif['IFD0']['Make'])
-                    ? substr(trim((string)$raw_exif['IFD0']['Make']), 0, 100) : null;
-                $model = isset($raw_exif['IFD0']['Model'])
-                    ? substr(trim((string)$raw_exif['IFD0']['Model']), 0, 100) : null;
-
-                if (empty($make) && empty($model)) {
-                    $errors[] = 'Bu fotoğraf bir dijital kamera veya tarayıcıdan gelmediği için kabul edilemiyor. '
-                              . 'Lütfen doğrudan kameradan veya yüksek çözünürlüklü tarayıcıdan elde edilmiş bir fotoğraf yükleyin.';
-                } else {
-                    $blocked_makes = [
-                        'apple', 'google', 'huawei', 'xiaomi', 'oneplus', 'oppo',
-                        'vivo', 'motorola', 'motorola mobility', 'lg electronics', 'lg',
-                        'nokia', 'htc', 'zte', 'blackberry', 'realme', 'tecno', 'infinix',
-                        'meizu', 'lenovo', 'honor', 'nothing', 'fairphone', 'umidigi',
-                    ];
-                    $phone_model_keywords = [
-                        'iphone', 'galaxy', 'pixel', 'android', 'sm-', 'xperia',
-                        'redmi', 'poco', 'moto ', 'nexus', 'lumia', 'zenfone',
-                        'find x', 'reno', 'a52', 'a72', 'note ', 'pro max', 'ultra',
-                    ];
-                    $make_lower     = strtolower((string)($make ?? ''));
-                    $model_lower    = strtolower((string)($model ?? ''));
-                    $software_lower = strtolower((string)($raw_exif['IFD0']['Software'] ?? ''));
-
-                    $is_phone = in_array($make_lower, $blocked_makes, true);
-                    if (!$is_phone) {
-                        foreach ($phone_model_keywords as $kw) {
-                            if (str_contains($model_lower, $kw)) {
-                                $is_phone = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (!$is_phone && (str_contains($software_lower, 'ios') || str_contains($software_lower, 'android'))) {
-                        $is_phone = true;
-                    }
-
-                    if ($is_phone) {
-                        $errors[] = 'Cep telefonu fotoğrafları kabul edilmemektedir. '
-                                  . 'Lütfen dijital fotoğraf makinesi (DSLR/mirrorless) veya tarayıcıdan elde edilmiş bir fotoğraf yükleyin.';
-                    }
-                }
-
-                if (empty($errors)) {
-                    $fs_raw = $raw_exif['EXIF']['FileSource'] ?? null;
-                    $source_type = 'camera';
-                    if (is_string($fs_raw)) {
-                        $fs_ord = ord($fs_raw);
-                        if ($fs_ord === 1 || $fs_ord === 2) {
-                            $source_type = 'scan';
-                        }
-                    }
-                    // Only source_type is kept — make/model/datetime/GPS never persisted
-                    $exif_data = ['source_type' => $source_type];
                 }
             }
         }
 
         // Release session lock before GD + ClamAV so other same-user requests do not queue
         if (empty($errors) && session_status() === PHP_SESSION_ACTIVE) {
-            // Drop previous draft file pointer from session data we will replace later
-            $prev_draft_path = null;
-            if (!empty($draft['tmp_path'])) {
-                $prev_draft_path = __DIR__ . '/' . ltrim((string)$draft['tmp_path'], '/');
-            }
             session_write_close();
             $session_closed_for_heavy = true;
-            if ($prev_draft_path && is_file($prev_draft_path)) {
-                @unlink($prev_draft_path);
-            }
         }
 
         // GD re-encode (fail-closed polyglot strip)
@@ -761,7 +680,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
                     $finfo2 = finfo_open(FILEINFO_MIME_TYPE);
                     $mime2  = $finfo2 ? (string)finfo_file($finfo2, $tmp_path) : '';
                     if ($finfo2) {
-                        finfo_close($finfo2);
+                        unset($finfo2);
                     }
                     if (!$mime2 || !in_array($mime2, PHOTO_ALLOWED_MIMES, true)) {
                         $errors[] = 'Fotoğraf işlendikten sonra format doğrulanamadı.';
@@ -792,8 +711,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
                 } elseif (empty($scan['scanned'])) {
                     error_log('photo_upload: clamav_fail engine=' . ($scan['engine'] ?? '') . ' rc=' . (int)($scan['rc'] ?? -1) . ' user=' . (int)$current_user_id);
                     $errors[] = 'Güvenlik taraması şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.';
-                } else {
-                    $scanned = true;
                 }
             }
         }
@@ -816,38 +733,92 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'preview') {
             }
 
             if (empty($errors)) {
-                $draft_payload = [
-                    'token'         => $draft_token,
+                return [
                     'tmp_path'      => $draft_rel,
                     'ext'           => $ext,
                     'mime'          => $mime,
                     'orig_name'     => basename($orig_name),
-                    'exif'          => $exif_data,
-                    'context'       => $context,
-                    'group_id'      => $group_id,
-                    'expires'       => time() + PHOTO_DRAFT_TTL,
-                    'virus_scanned' => $scanned,
                 ];
-
-                if ($session_closed_for_heavy) {
-                    if (session_status() !== PHP_SESSION_ACTIVE) {
-                        @session_start();
-                    }
-                }
-                $_SESSION['photo_draft'] = $draft_payload;
-
-                $qs = '?step=2';
-                if ($context === 'group' && $group) {
-                    $qs .= '&context=group&group_id=' . (int)$group['id'];
-                }
-                _photo_release_upload_locks($upload_locks);
-                $upload_locks = ['user' => null, 'global' => null, 'ok' => false];
-                header('Location: ' . BASE_PATH . '/fotograf-yukle' . $qs);
-                exit;
+            } else {
+                @unlink($draft_path);
             }
         }
+        return null;
+    };
+
+    try {
+        @set_time_limit(PHOTO_PREVIEW_TIME_LIMIT);
+
+        if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+            $errors[] = 'Geçersiz istek. Lütfen tekrar deneyin.';
+        }
+
+        // Rate limits (user + IP) before any heavy work
+        if (empty($errors) && function_exists('check_rate_limit')) {
+            $rate_max = ($is_premium || $is_admin_usr) ? PHOTO_RATE_PREMIUM : PHOTO_RATE_FREE;
+            $uid_key  = (string)(int)$current_user_id;
+            $ip       = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+            if (!check_rate_limit('photo_preview', $uid_key, $rate_max, PHOTO_RATE_WINDOW)) {
+                error_log('photo_upload: rate_limit user=' . $uid_key);
+                $errors[] = 'Çok fazla yükleme denemesi yaptınız. Lütfen bir süre sonra tekrar deneyin.';
+            } elseif (!check_rate_limit('photo_preview_ip', $ip, PHOTO_RATE_IP, PHOTO_RATE_WINDOW)) {
+                error_log('photo_upload: rate_limit ip user=' . $ip . ' user=' . $uid_key);
+                $errors[] = 'Bu ağdan çok fazla yükleme denemesi var. Lütfen bir süre sonra tekrar deneyin.';
+            }
+        }
+
+        if (empty($errors) && $at_limit) {
+            $errors[] = PHOTO_FREE_LIMIT . ' fotoğraf limitine ulaştınız. Daha fazla yüklemek için premium üye olun.';
+        }
+        if (empty($errors) && (!$files || count($files) > $selection_limit)) {
+            $errors[] = 'Lütfen 1 ile ' . $selection_limit . ' arasında fotoğraf seçin.';
+        }
+
+        // Concurrency locks (1 per user + global slots)
+        if (empty($errors)) {
+            $upload_locks = _photo_acquire_upload_locks((int)$current_user_id);
+            if (empty($upload_locks['ok'])) {
+                $why = (string)($upload_locks['reason'] ?? 'busy');
+                error_log('photo_upload: lock_fail reason=' . $why . ' user=' . (int)$current_user_id);
+                if ($why === 'open_fail') {
+                    $errors[] = 'Yükleme kilidi oluşturulamadı. Lütfen tekrar deneyin; sorun sürerse site yöneticisine bildirin.';
+                } else {
+                    $errors[] = 'Sunucu meşgul, lütfen birkaç saniye sonra tekrar deneyin.';
+                }
+            }
+        }
+
+        foreach (empty($errors) ? $files : [] as $file) {
+            $staged_file = $stage_file($file);
+            if ($staged_file === null) break;
+            $staged[] = $staged_file;
+        }
+
+        if (!$errors && $session_closed_for_heavy && session_status() !== PHP_SESSION_ACTIVE && !@session_start()) {
+            $errors[] = 'Taslak kaydedilemedi. Lütfen tekrar deneyin.';
+        }
+        if (!$errors) {
+            if (!empty($_SESSION['photo_draft'])) _photo_discard_draft($_SESSION['photo_draft']);
+            $_SESSION['photo_draft'] = [
+                'token' => bin2hex(random_bytes(16)),
+                'files' => $staged,
+                'context' => $context,
+                'group_id' => $group_id,
+                'expires' => time() + PHOTO_DRAFT_TTL,
+                'virus_scanned' => true,
+            ];
+            $staged = [];
+        }
     } finally {
+        _photo_discard_draft(['files' => $staged]);
         _photo_release_upload_locks($upload_locks);
+    }
+
+    if (!$errors) {
+        $qs = '?step=2';
+        if ($context === 'group' && $group) $qs .= '&context=group&group_id=' . (int)$group['id'];
+        header('Location: ' . BASE_PATH . '/fotograf-yukle' . $qs);
+        exit;
     }
 
     // Errors: ensure session is available for page render (CSRF etc.)
@@ -871,46 +842,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'publish') {
         $errors[] = 'Taslak bulunamadı. Lütfen tekrar başlayın.';
         $step = 1;
     }
-
-    if (empty($errors) && isset($draft['expires']) && time() > $draft['expires']) {
-        if (!empty($draft['tmp_path'])) @unlink(__DIR__ . '/' . ltrim($draft['tmp_path'], '/'));
-        unset($_SESSION['photo_draft']);
-        $draft = null;
-        $errors[] = 'Taslak süresi doldu. Lütfen fotoğrafı tekrar yükleyin.';
-        $step = 1;
+    $submitted_token = $_POST['draft_token'] ?? '';
+    if (!$errors && (!is_string($submitted_token) || !hash_equals($draft['token'], $submitted_token))) {
+        $errors[] = 'Taslak değişti. Lütfen güncel fotoğrafları kontrol edin.';
+        $step = 2;
     }
 
-    if (empty($errors) && $at_limit) {
+    $draft_files = $draft ? _photo_draft_files($draft) : [];
+    if (empty($errors) && count($draft_files) > $selection_limit) {
         $errors[] = PHOTO_FREE_LIMIT . ' fotoğraf limitine ulaştınız.';
         $step = 2;
     }
 
-    $draft_abs = null;
+    $draft_paths = array_map('_photo_draft_path', $draft_files);
     if (empty($errors)) {
-        $draft_base = realpath(__DIR__ . '/tmp/photo_drafts');
-        $draft_abs  = realpath(__DIR__ . '/' . ltrim((string)($draft['tmp_path'] ?? ''), '/'));
-        if (!$draft_abs || !$draft_base
-            || strpos($draft_abs, $draft_base . DIRECTORY_SEPARATOR) !== 0
-            || !is_file($draft_abs)) {
+        if (!$draft_paths || in_array(null, $draft_paths, true)) {
             $errors[] = 'Geçici dosya bulunamadı. Lütfen fotoğrafı tekrar yükleyin.';
             $step = 1;
         }
     }
 
-    if (empty($errors)) {
-        $upload_dir = photo_upload_dir($current_user_id);
-        $safe_name  = bin2hex(random_bytes(16)) . '.' . ($draft['ext'] ?? 'jpg');
-        $dest_path  = $upload_dir . '/' . $safe_name;
-
-        $moved = rename($draft_abs, $dest_path);
-        if (!$moved && copy($draft_abs, $dest_path)) {
-            @unlink($draft_abs);
-            $moved = true;
-        }
-        if (!$moved) {
-            $errors[] = 'Dosya taşınamadı. Lütfen tekrar deneyin.';
-            $step = 2;
-        }
+    if (empty($errors) && (($draft['context'] ?? 'profile') !== $context
+        || ($context === 'group' && (!$group || $group_id !== (int)$draft['group_id'])))) {
+        $errors[] = 'Gönderinin paylaşılacağı grup doğrulanamadı.';
+        $step = 1;
     }
 
     if (empty($errors)) {
@@ -931,16 +886,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'publish') {
         unset($_cap_hashtags, $_cap_m);
         $tags_clean = mb_substr(implode(', ', $all_tags), 0, 255);
 
-        $exif_d        = $draft['exif'] ?? [];
-        $source_type   = $exif_d['source_type'] ?? 'camera';
         $publish_date  = date('Y-m-d');
 
         // Context from draft (authoritative, not from GET/POST)
         $pub_context  = $draft['context'] ?? 'profile';
         $pub_group_id = (int)($draft['group_id'] ?? 0);
 
+        $post_content = $caption !== '' ? $caption : '📷 Fotoğraf';
+        if (!empty($all_tags)) {
+            preg_match_all('/#([\p{L}\p{N}_\-]+)/u', $post_content, $_cap_existing);
+            $_existing_lower = array_map('mb_strtolower', $_cap_existing[1] ?? []);
+            $_to_append = [];
+            foreach ($all_tags as $_at) {
+                if (!in_array(mb_strtolower(ltrim($_at, '#')), $_existing_lower, true)) {
+                    $_to_append[] = '#' . ltrim($_at, '#');
+                }
+            }
+            if (!empty($_to_append)) {
+                $post_content .= ' ' . implode(' ', $_to_append);
+            }
+            unset($_cap_existing, $_existing_lower, $_to_append, $_at);
+        }
+        $mentions = mention_resolution_enabled() ? confirm_mention_request($post_content, 'caption') : null;
+
         $pdo = db_connect();
+        $dest_paths = [];
+        $redirect = BASE_PATH . '/';
         try {
+            $upload_dir = photo_upload_dir($current_user_id);
             $pdo->beginTransaction();
 
             $ins = $pdo->prepare("
@@ -948,33 +921,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'publish') {
                     (user_id, filename, original_filename, source_type, publish_date, tags, licence)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ");
-            $ins->execute([
-                $current_user_id,
-                $safe_name,
-                $draft['orig_name'] ?? 'photo',
-                $source_type,
-                $publish_date,
-                $tags_clean ?: null,
-                PHOTO_LICENCE,
-            ]);
-            $image_id = (int)$pdo->lastInsertId();
-
-            $post_content = $caption !== '' ? $caption : '📷 Fotoğraf';
-            // Append image tags as #hashtags to post content so trending/search picks them up
-            if (!empty($all_tags)) {
-                preg_match_all('/#([\p{L}\p{N}_\-]+)/u', $post_content, $_cap_existing);
-                $_existing_lower = array_map('mb_strtolower', $_cap_existing[1] ?? []);
-                $_to_append = [];
-                foreach ($all_tags as $_at) {
-                    if (!in_array(mb_strtolower(ltrim($_at, '#')), $_existing_lower, true)) {
-                        $_to_append[] = '#' . ltrim($_at, '#');
-                    }
+            $image_ids = [];
+            foreach ($draft_files as $index => $file) {
+                $safe_name = bin2hex(random_bytes(16)) . '.' . $file['ext'];
+                $dest_path = $upload_dir . '/' . $safe_name;
+                $dest_paths[] = $dest_path;
+                if (!@copy($draft_paths[$index], $dest_path)) {
+                    throw new RuntimeException('Could not store photo');
                 }
-                if (!empty($_to_append)) {
-                    $post_content .= ' ' . implode(' ', $_to_append);
-                }
-                unset($_cap_existing, $_existing_lower, $_to_append, $_at);
+                $ins->execute([
+                    $current_user_id, $safe_name, $file['orig_name'] ?? 'photo',
+                    'camera', $publish_date, $tags_clean ?: null, PHOTO_LICENCE,
+                ]);
+                $image_ids[] = (int)$pdo->lastInsertId();
             }
+            $image_id = $image_ids[0];
 
             if ($pub_context === 'group' && $pub_group_id > 0) {
                 $gp_ins = $pdo->prepare(
@@ -983,8 +944,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'publish') {
                 );
                 $gp_ins->execute([$pub_group_id, $current_user_id, $post_content, $image_id]);
                 $new_post_id = (int)$pdo->lastInsertId();
-                $pdo->prepare("UPDATE user_images SET group_post_id = ? WHERE id = ?")
-                    ->execute([$new_post_id, $image_id]);
+                $link_image = $pdo->prepare("UPDATE user_images SET group_post_id = ? WHERE id = ?");
                 $gs = $pdo->prepare("SELECT slug FROM groups_table WHERE id = ? LIMIT 1");
                 $gs->execute([$pub_group_id]);
                 $pub_slug = (string)($gs->fetchColumn() ?: '');
@@ -995,33 +955,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'publish') {
                 );
                 $p_ins->execute([$current_user_id, $post_content, $image_id]);
                 $new_post_id = (int)$pdo->lastInsertId();
-                $pdo->prepare("UPDATE user_images SET post_id = ? WHERE id = ?")
-                    ->execute([$new_post_id, $image_id]);
+                $link_image = $pdo->prepare("UPDATE user_images SET post_id = ? WHERE id = ?");
                 $redirect = BASE_PATH . '/' . rawurlencode(
                     function_exists('get_user') ? (get_user($current_user_id)['username'] ?? '') : ''
                 );
             }
 
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, $pub_context === 'group' ? 'group_post' : 'post',
+                    $new_post_id, $post_content, $mentions);
+            }
+            foreach ($image_ids as $linked_id) {
+                $link_image->execute([$new_post_id, $linked_id]);
+            }
             $pdo->commit();
-            unset($_SESSION['photo_draft']);
-            header('Location: ' . ($redirect ?: BASE_PATH . '/'));
-            exit;
 
-        } catch (Exception $e) {
-            $pdo->rollBack();
-            @unlink($dest_path);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            foreach ($dest_paths as $dest_path) @unlink($dest_path);
             error_log('photo_upload publish: ' . $e->getMessage());
             $errors[] = 'Fotoğraf kaydedilirken bir hata oluştu. Lütfen tekrar deneyin.';
             $step = 2;
+        }
+        if (!$errors) {
+            unset($_SESSION['photo_draft']);
+            _photo_discard_draft($draft);
+            if ($mentions !== null) {
+                try {
+                    if ($pub_context === 'group' && $pub_group_id > 0) {
+                        notify_confirmed_mentions($mentions, $current_user_id, 'group',
+                            group_post_url($pub_slug, $new_post_id), $pub_group_id, !empty($group['is_private']));
+                    } else {
+                        foreach (array_unique(array_filter(array_column($mentions, 'user_id'))) as $id) {
+                            if ((int)$id !== (int)$current_user_id && get_user($id)) {
+                                create_notification((int)$id, 'mention', $current_user_id, $new_post_id, null, true);
+                            }
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('photo_upload mention notification: ' . $e->getMessage());
+                    $_SESSION['flash_error'] = 'Bahsetme bildirimi gönderilemedi.';
+                }
+            }
+            if ($pub_context === 'group' && $pub_group_id > 0) {
+                try {
+                    enqueue_group_post_emails($new_post_id);
+                } catch (Throwable $e) {
+                    error_log('photo_upload notification: ' . $e->getMessage());
+                }
+            }
+            header('Location: ' . ($redirect ?: BASE_PATH . '/'));
+            exit;
         }
     }
 }
 
 // ─── Step 2 guard ─────────────────────────────────────────────────────────────
 $draft = $_SESSION['photo_draft'] ?? null;
+$draft_files = $draft ? _photo_draft_files($draft) : [];
 if ($step === 2) {
-    if (!$draft || empty($draft['tmp_path'])
-        || !is_file(__DIR__ . '/' . ltrim($draft['tmp_path'], '/'))) {
+    if (!$draft_files || in_array(null, array_map('_photo_draft_path', $draft_files), true)) {
         header('Location: ' . BASE_PATH . '/fotograf-yukle');
         exit;
     }
@@ -1079,11 +1072,12 @@ if ($context === 'group' && $group) {
 
     <!-- ── STEP 2: Preview ────────────────────────────────────────────────── -->
 
-    <div class="photo-preview-wrap">
-        <img src="<?= BASE_PATH ?>/fotograf-yukle?action=tmpimg&amp;token=<?= htmlspecialchars($draft['token']) ?>"
-             alt="Fotoğraf Önizlemesi"
-             class="photo-preview-img"
-             loading="lazy">
+    <div class="photo-preview-wrap<?= count($draft_files) > 1 ? ' photo-gallery photo-gallery-' . count($draft_files) : '' ?>">
+        <?php foreach ($draft_files as $index => $file): ?>
+            <img src="<?= BASE_PATH ?>/fotograf-yukle?action=tmpimg&amp;token=<?= htmlspecialchars($draft['token']) ?>&amp;photo=<?= $index ?>"
+                 alt="<?= htmlspecialchars($file['orig_name'] ?? 'Fotoğraf Önizlemesi') ?>"
+                 class="photo-preview-img">
+        <?php endforeach; ?>
     </div>
 
     <?php if (!empty($draft['virus_scanned'])): ?>
@@ -1096,16 +1090,11 @@ if ($context === 'group' && $group) {
     </div>
     <?php endif; ?>
 
-    <?php
-    $exif_d      = $draft['exif'] ?? [];
-    $source_type = $exif_d['source_type'] ?? 'camera';
-    $source_label = $source_type === 'scan' ? 'Tarayıcı' : 'Dijital fotoğraf makinesi';
-    ?>
     <div class="photo-source-card">
         <div class="photo-source-icon">✅</div>
         <div class="photo-source-body">
-            <strong>Fotoğraf Kaynağı Doğrulandı</strong>
-            <span>Kaynak: <?= htmlspecialchars($source_label) ?> &middot; Durum: Kabul edildi</span>
+            <strong><?= count($draft_files) ?> fotoğraf kabul edildi</strong>
+            <span>Dosyalar güvenlik kontrolünden geçti.</span>
             <span class="photo-privacy-note">GPS konumu, çekim tarihi ve kamera bilgileri kaydedilmez.</span>
         </div>
     </div>
@@ -1127,6 +1116,9 @@ if ($context === 'group' && $group) {
     <form method="POST" action="<?= BASE_PATH ?>/fotograf-yukle" class="photo-upload-form photo-publish-form">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
         <input type="hidden" name="action" value="publish">
+        <input type="hidden" name="draft_token" value="<?= htmlspecialchars($draft['token']) ?>">
+        <input type="hidden" name="context" value="<?= htmlspecialchars($draft['context'] ?? 'profile') ?>">
+        <input type="hidden" name="group_id" value="<?= (int)($draft['group_id'] ?? 0) ?>">
 
         <div class="photo-caption-section">
             <label for="caption" class="photo-field-label">
@@ -1198,7 +1190,7 @@ if ($context === 'group' && $group) {
           class="photo-upload-form">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
         <input type="hidden" name="action" value="preview">
-        <input type="hidden" name="MAX_FILE_SIZE" value="<?= PHOTO_MAX_BYTES ?>">
+        <input type="hidden" name="MAX_FILE_SIZE" value="<?= $file_limit ?>">
         <?php if ($context === 'group' && $group): ?>
             <input type="hidden" name="context" value="group">
             <input type="hidden" name="group_id" value="<?= (int)$group['id'] ?>">
@@ -1213,18 +1205,18 @@ if ($context === 'group' && $group) {
                     Fotoğraf Seç
                     <span class="photo-dropzone-hint">(JPEG / PNG)</span>
                 </span>
-                <input type="file" id="photo_file" name="photo_file"
+                <input type="file" id="photo_file" name="photo_file[]"<?= $selection_limit > 1 ? ' multiple' : '' ?>
                        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                        required
-                       class="photo-file-input"
-                       data-max-size="<?= PHOTO_MAX_BYTES ?>">
+                       class="photo-file-input">
             </label>
             <p class="photo-upload-note">
-                Yalnızca dijital kamera veya yüksek çözünürlüklü tarayıcıdan elde edilmiş
-                JPEG/PNG fotoğraflar kabul edilmektedir. Cep telefonu fotoğrafları reddedilir.
-                Minimum çözünürlük: ~0,8 MP &middot; Maksimum: ~<?= (int)round(PHOTO_MAX_PIXELS / 1000000) ?> MP,
-                <?= round(PHOTO_MAX_BYTES / 1048576) ?> MB.
-                İşlem güvenlik taraması nedeniyle 30 saniyeye kadar sürebilir; sayfayı yenilemeyin.
+                En fazla <?= $selection_limit ?> JPEG veya PNG fotoğraf seçin.
+                Fotoğraf başına en fazla ~<?= (int)round(PHOTO_MAX_PIXELS / 1000000) ?> MP
+                ve <?= round($file_limit / 1048576, 2) ?> MB.
+                <?php if ($request_limit > 0 && $request_limit <= $file_limit * $selection_limit): ?>
+                    Toplam yükleme sınırı: <?= round($request_limit / 1048576, 2) ?> MB.
+                <?php endif; ?>
             </p>
         </div>
 

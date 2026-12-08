@@ -1,0 +1,2 @@
+ALTER TABLE logo_decorations
+    ADD COLUMN IF NOT EXISTS link_url VARCHAR(2048) NULL;

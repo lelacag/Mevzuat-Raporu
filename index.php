@@ -5,7 +5,28 @@
  * Bu dosya site anasayfasıdır. İngilizce ve Türkçe yorumlar kullanımda.
  * (English + Türkçe comments are used throughout the codebase.)
  */
+$prepare_head_pagination = static function ($viewer) {
+    if (!$viewer || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+        return null;
+    }
+    $base = rtrim(BASE_PATH, '/');
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    $normalized = rtrim($path, '/') ?: '/';
+    if (!in_array($normalized, [$base ?: '/', $base . '/anasayfa', $base . '/akis', $base . '/akis/kuyruk'], true)) {
+        return null;
+    }
+    $feed = isset($_GET['feed'])
+        ? ($_GET['feed'] === 'followed' ? 'followed' : 'general')
+        : ($normalized === $base . '/akis/kuyruk' ? 'followed' : 'general');
+    $after = $_GET['after'] ?? null;
+    $before = $_GET['before'] ?? null;
+    $data = $feed === 'followed'
+        ? get_followed_posts_paginated($viewer, 40, $after, $before)
+        : get_relevant_posts_paginated($viewer, 40, $after);
+    return ['feed' => $feed, 'path' => $path, 'data' => $data];
+};
 require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/modules/post_emoji.php';
 
 // Normalize URL: /index.php should redirect to clean root URL (preserve query string).
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
@@ -72,7 +93,7 @@ if (preg_match('#^/bulk-optout(?:/([A-Fa-f0-9]{64}))?$#', $reqPath, $m)) {
     }
 
     ?>
-    <main class="page-content" style="max-width: 720px; margin: 0 auto; padding: 24px;">
+    <main id="site-content" class="page-content" tabindex="-1" style="max-width: 720px; margin: 0 auto; padding: 24px;">
         <h1>E-posta Abonelikten Çık</h1>
         <?php if ($error): ?>
             <div style="background: #ffe5e5; color: #900; border-radius: 8px; padding: 18px; margin-bottom: 20px;"><?= htmlspecialchars($error) ?></div>
@@ -98,7 +119,7 @@ if (preg_match('#^/bulk-optout(?:/([A-Fa-f0-9]{64}))?$#', $reqPath, $m)) {
 $user_id = get_current_user_id();
 // If a session cookie exists but no authenticated user was resolved, clear the stale cookie.
 // Preserve the root URL and serve landing.php internally instead of redirecting.
-if (!$user_id && !empty($_COOKIE[session_name()]) && empty($_REQUEST['sid'])) {
+if (!$user_id && !empty($_COOKIE[session_name()]) && empty($_REQUEST['sid']) && empty($_SESSION['accessibility_ready'])) {
     if (in_array($reqPath, ['/anasayfa', '/anasayfa/', '/index.php'], true)) {
         error_log('Stale session cookie detected on ' . $reqPath . '; clearing session and redirecting to landing.');
         if (session_status() === PHP_SESSION_ACTIVE) {
@@ -328,7 +349,19 @@ if ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['insert_t
 // Handle preview / schedule-mode
 $skip_create = false;
 $show_schedule = false;
-if ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['schedule_cancel'])) {
+if ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['insert_emoji'])) {
+    require_csrf();
+    $content = $_POST['content'] ?? get_draft($user_id);
+    $updated_content = post_append_emoji($content, $_POST['insert_emoji']);
+    if ($updated_content === null) {
+        $errors[] = 'Geçersiz emoji seçimi.';
+    } else {
+        $_POST['content'] = $updated_content;
+        save_draft($user_id, $updated_content);
+    }
+    $show_schedule = isset($_POST['scheduled_at']);
+    $skip_create = true;
+} elseif ($user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['schedule_cancel'])) {
     require_csrf();
     $show_schedule = false;
     $_POST['scheduled_at'] = '';
@@ -420,7 +453,8 @@ if (!$skip_create && $user_id && $_SERVER['REQUEST_METHOD'] === 'POST' && isset(
             }
 
             if (empty($errors)) {
-                $res = create_post($user_id, $content, null, $scheduled_at);
+                $mention_confirmation = prepare_post_mention_confirmation($content);
+                $res = create_post($user_id, $content, null, $scheduled_at, $mention_confirmation);
                 if (isset($res['error'])) {
                     if ($res['error'] === 'suspended') {
                         $errors[] = t('post_suspended_error', htmlspecialchars($res['until']));
@@ -473,7 +507,9 @@ $before = $_GET['before'] ?? null;
 $posts_limit = 40;
 
 // Use relevance-based feed for logged-in users, chronological for guests
-if ($user_id && $feed === 'followed') {
+if (isset($head_pagination) && $head_pagination['feed'] === $feed) {
+    $pagination = $head_pagination['data'];
+} elseif ($user_id && $feed === 'followed') {
     $pagination = get_followed_posts_paginated($user_id, $posts_limit, $after, $before);
 } elseif ($user_id) {
     $pagination = get_relevant_posts_paginated($user_id, $posts_limit, $after);
@@ -482,26 +518,29 @@ if ($user_id && $feed === 'followed') {
 }
 
 $posts = $pagination['posts'];
+$test_post_ids = [];
+foreach ($posts as $feed_post) {
+    if (!empty($feed_post['test'])) $test_post_ids[] = (int)$feed_post['id'];
+}
+$test_groups = batch_get_test_groups_for_posts($test_post_ids, $user_id ? (int)$user_id : null, is_admin());
+foreach ($posts as &$feed_post) {
+    if (isset($test_groups[$feed_post['id']])) {
+        $feed_post['test_group'] = $test_groups[$feed_post['id']];
+    }
+}
+unset($feed_post);
 $has_next = $pagination['has_next'];
 $has_prev = isset($pagination['has_prev']) ? $pagination['has_prev'] : false;
 $first_id = $pagination['first_id'];
 $last_id = $pagination['last_id'];
 
 // Get total post count for pagination display
-$total_posts_stmt = $pdo->query("SELECT COUNT(*) as c FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL");
-$total_posts_row = $total_posts_stmt->fetch();
-$total_posts = $total_posts_row['c'] ?? 0;
+$total_posts = remember_homepage_public_data('total-posts', function() use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM posts WHERE parent_id IS NULL AND deleted_at IS NULL")->fetchColumn();
+});
 
 // Get new feed items count since last seen for Ana akış badge
-$ana_akis_new_count = 0;
-if ($user_id && $last_feed_seen_at) {
-    try {
-        $ana_akis_new_count = get_new_feed_count($user_id, $last_feed_seen_at);
-    } catch (Exception $e) {
-        error_log("get_new_feed_count error: " . $e->getMessage());
-        $ana_akis_new_count = 0;
-    }
-}
+$ana_akis_new_count = $general_new_count;
 
 // Get recent group posts for homepage (public; include private for admins or members of private groups)
 //group_post_edits post_id used to be grou_post_id
@@ -515,6 +554,7 @@ try {
         u.is_premium,
         g.name AS group_name,
         g.slug,
+        COALESCE(g.is_private, 0) AS group_is_private,
         ui.id as image_id,
         ui.filename as image_filename,      -- Add alias
         ui.publish_date as image_publish_date,  -- Add alias
@@ -540,6 +580,7 @@ try {
         u.is_premium,
         g.name AS group_name,
         g.slug,
+        COALESCE(g.is_private, 0) AS group_is_private,
         ui.id as image_id,
         ui.filename as image_filename,      -- Add alias
         ui.publish_date as image_publish_date,  -- Add alias
@@ -561,8 +602,14 @@ try {
         $stmt->execute([$user_id ?: 0, $user_id ?: 0]);
     }
     $group_feed = $stmt->fetchAll();
+    $group_post_ids = array_column($group_feed, 'id');
+    $group_polls = batch_get_polls_for_posts($group_post_ids, true);
+    $group_tests = batch_get_tests_for_posts($group_post_ids, true);
+    $group_articles = batch_get_articles_for_group_posts($group_post_ids);
     foreach ($group_feed as &$gpf) {
-    $gpf['poll'] = get_poll_for_group_post($gpf['id']);
+    $gpf['poll'] = $group_polls[$gpf['id']] ?? null;
+    $gpf['test'] = $group_tests[$gpf['id']] ?? null;
+    $gpf['article'] = $group_articles[$gpf['id']] ?? null;
     if (!empty($gpf['image_id'])) {
         $gpf['image'] = [
             'id' => $gpf['image_id'],
@@ -579,6 +626,8 @@ unset($gpf);
     $group_feed = [];
 }
 
+get_post_card_authors(array_merge(array_column($posts, 'user_id'), array_column($group_feed, 'user_id')));
+
 // Get event updates (premium users only) - defensive if table missing
 $event_updates = [];
 try {
@@ -592,12 +641,14 @@ try {
 }
 
 // Get data for sidebar widgets
-$newest_users = $pdo->query("
+$newest_users = remember_homepage_public_data('newest-users-member', function() use ($pdo) {
+    return $pdo->query("
     SELECT id, username, created_at 
     FROM users 
     ORDER BY created_at DESC 
     LIMIT 10
-")->fetchAll();
+")->fetchAll(PDO::FETCH_ASSOC);
+});
 
 // Expose small Event Updates widget (premium only) to the top of the feed — render later in the template using $event_updates
 
@@ -612,7 +663,8 @@ $stmt = $pdo->query("SELECT * FROM announcements WHERE is_active = 1 ORDER BY cr
 $announcements = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Get popular groups
-$popular_groups = $pdo->query("
+$popular_groups = remember_homepage_public_data('popular-groups', function() use ($pdo) {
+    return $pdo->query("
     SELECT 
         g.*,
         COUNT(DISTINCT gm.user_id) as member_count
@@ -621,7 +673,8 @@ $popular_groups = $pdo->query("
     GROUP BY g.id
     ORDER BY member_count DESC
     LIMIT 8
-")->fetchAll();
+")->fetchAll(PDO::FETCH_ASSOC);
+});
 
 // Get trending tags based on relevancy and context
 $trending_tags = get_trending_tags(8, $user_id);
@@ -647,7 +700,7 @@ if ($user_id) {
 }
 ?>
 
-<div class="main-container">
+<div class="main-container<?= $viewer_theme_monochrome ? ' profile-theme-monochrome' : '' ?>">
     <!-- Left Navigation Menu -->
     <aside class="sidebar sidebar-left sidebar-card">
         <?php if ($user_id): ?>
@@ -669,6 +722,7 @@ if ($user_id) {
                         <?php endif; ?>
                     </li>
                     <li><a href="<?= BASE_PATH ?><?= use_clean_urls() ? '/etkinlikler' : '/events.php' ?>"><span class="menu-icon icon-calendar" aria-hidden="true"></span>Etkinlikler</a></li>
+                    <li><a href="<?= BASE_PATH ?>/tas-kagit-makas"><span class="menu-icon icon-rock-paper-scissors" aria-hidden="true"></span>Taş, Kâğıt, Makas</a><?php require __DIR__ . '/templates/rps-navigation-badge.php'; ?></li>
                     <li><a href="<?= favorites_url() ?>"><span class="menu-icon icon-star" aria-hidden="true"></span>Favoriler</a></li>
                     <li><a href="<?= profile_url($current_user['username']) ?>"><span class="menu-icon icon-user" aria-hidden="true"></span>Profil</a></li>
                     <li><a href="<?= settings_url() ?>"><span class="menu-icon icon-settings" aria-hidden="true"></span>Ayarlar</a></li>
@@ -690,7 +744,7 @@ if ($user_id) {
     </aside>
 
     <!-- Main Content -->
-    <main class="content-area">
+    <main id="site-content" class="content-area" tabindex="-1">
         <!-- Tag Navigation - Dynamic Trending Tags -->
         <?php if (!empty($trending_tags)): ?>
         <div class="tag-navigation">
@@ -717,7 +771,7 @@ if ($user_id) {
 
         <?php if ($user_id): ?>
         <!-- Post Form -->
-        <div class="post-form-container">
+        <div class="post-form-container home-composer">
             <?php if (!empty($event_updates)): ?>
                 <section class="event-updates-widget" style="margin-bottom:14px;">
                     <h3 class="section-title" style="margin:0 0 8px 0;">Etkinlik Güncellemeleri</h3>
@@ -753,21 +807,39 @@ if ($user_id) {
 
             <form method="POST" class="post-form" id="composer-form">
                 <input type="hidden" name="action" value="create_post">
-                <input type="hidden" name="csrf_token" value="<?= generate_csrf_token() ?>">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? generate_csrf_token()) ?>">
+                <textarea name="content" placeholder="Ne düşünüyorsun?"><?= htmlspecialchars($_POST['content'] ?? get_draft($user_id), ENT_QUOTES, 'UTF-8') ?></textarea>
+                <?php if ((is_user_premium($user_id) || is_admin()) && ($show_schedule || !empty($_POST['scheduled_at']))) : ?>
+                    <div class="post-schedule-row">
+                        <label for="scheduled_at">⏰ Zamanla:</label>
+                        <input id="scheduled_at" type="datetime-local" name="scheduled_at" value="<?= htmlspecialchars($_POST['scheduled_at'] ?? '') ?>" />
+                        <button type="submit" name="schedule_submit" value="1" class="btn-post">Kaydet</button>
+                        <button type="submit" name="schedule_cancel" value="1" class="btn-outline">İptal</button>
+                    </div>
+                <?php endif; ?>
                 <div class="post-toolbar">
                     <div class="toolbar-actions">
-                        <button type="submit" name="insert_type" value="tag" class="btn-small">#</button>
-                        <button type="submit" name="insert_type" value="link" class="btn-small">Link</button>
-                        <button type="submit" name="insert_type" value="spoiler" class="btn-small">Ekstra</button>
-                        <button type="submit" name="insert_type" value="kod" class="btn-small">Kod</button>
+                        <button type="submit" name="insert_type" value="link" class="btn-small composer-tool" title="Link" aria-label="Link"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#link"></use></svg></button>
+                        <button type="submit" name="insert_type" value="spoiler" class="btn-small composer-tool" title="Ekstra (Spoiler / Referans)" aria-label="Ekstra (Spoiler / Referans)"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#extra"></use></svg></button>
+                        <button type="submit" name="insert_type" value="kod" class="btn-small composer-tool" title="Kod" aria-label="Kod"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#code"></use></svg></button>
                         <?php if (!is_user_creation_restricted($user_id)): ?>
-                            <a href="<?= BASE_PATH ?>/anket/olustur" class="btn-small">Anket</a>
-                            <a href="<?= BASE_PATH ?>/tahlil/olustur" class="btn-small">Tahlil</a>
+                            <a href="<?= BASE_PATH ?>/anket/olustur" class="btn-small composer-tool" title="Anket" aria-label="Anket"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></a>
+                            <a href="<?= BASE_PATH ?>/tahlil/olustur" class="btn-small composer-tool" title="Tahlil" aria-label="Tahlil"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></a>
+                            <a href="<?= BASE_PATH ?>/gunluk/olustur" class="btn-small composer-tool" title="Günlük" aria-label="Günlük"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></a>
                         <?php else: ?>
-                            <span class="btn-small muted" title="Yeni hesaplar için devre dışı">Anket</span>
-                            <span class="btn-small muted" title="Yeni hesaplar için devre dışı">Tahlil</span>
+                            <button type="button" class="btn-small composer-tool muted" disabled title="Anket — Yeni hesaplar için devre dışı" aria-label="Anket — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#poll"></use></svg></button>
+                            <button type="button" class="btn-small composer-tool muted" disabled title="Tahlil — Yeni hesaplar için devre dışı" aria-label="Tahlil — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#quiz"></use></svg></button>
+                            <button type="button" class="btn-small composer-tool muted" disabled title="Günlük — Yeni hesaplar için devre dışı" aria-label="Günlük — Yeni hesaplar için devre dışı"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#journal"></use></svg></button>
                         <?php endif; ?>
-                        <a href="<?= BASE_PATH ?>/fotograf-yukle?context=profile" class="btn-small">📷 Fotoğraf</a>
+                        <a href="<?= BASE_PATH ?>/fotograf-yukle?context=profile" class="btn-small composer-tool" title="Fotoğraf" aria-label="Fotoğraf"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#photo"></use></svg></a>
+                        <?php require __DIR__ . '/templates/post-emoji-picker.php'; ?>
+                    </div>
+                    <div class="composer-primary-actions">
+                        <button type="submit" name="preview" value="1" class="btn-small composer-tool" title="Önizleme" aria-label="Önizleme"><svg class="composer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                        <?php if (is_user_premium($user_id) || is_admin()): ?>
+                            <button type="submit" name="schedule_mode" value="1" class="btn-small composer-tool" title="Zamanla" aria-label="Zamanla"><svg class="composer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+                        <?php endif; ?>
+                        <button type="submit" name="publish" value="1" class="btn-post">Paylaş</button>
                     </div>
                 </div>
 
@@ -777,30 +849,11 @@ if ($user_id) {
 
                 <!-- Composer quick insert removed — plus buttons were unnecessary. Trending tags are available in the tag navigation. -->
 
-                <textarea name="content" placeholder="Ne düşünüyorsun?"><?= sanitize_input($_POST['content'] ?? get_draft($user_id)) ?></textarea>
-                <?php if ((is_user_premium($user_id) || is_admin()) && ($show_schedule || !empty($_POST['scheduled_at']))) : ?>
-                    <div class="post-schedule-row">
-                        <label for="scheduled_at">⏰ Zamanla:</label>
-                        <input id="scheduled_at" type="datetime-local" name="scheduled_at" value="<?= htmlspecialchars($_POST['scheduled_at'] ?? '') ?>" />
-                        <button type="submit" name="schedule_submit" value="1" class="btn-post">Kaydet</button>
-                        <button type="submit" name="schedule_cancel" value="1" class="btn-outline">İptal</button>
+                <?php if (!$user_id || get_user_post_limit($user_id) != 0): ?>
+                    <div class="composer-limit">
+                        <span class="char-count">En fazla <?= MAX_POST_LENGTH ?> karakter</span>
                     </div>
                 <?php endif; ?>
-                <div class="post-form-actions">
-                    <?php if ($user_id && get_user_post_limit($user_id) == 0): ?>
-                        <span class="char-count">Sınırsız (Premium)</span>
-                    <?php else: ?>
-                        <span class="char-count">En fazla <?= MAX_POST_LENGTH ?> karakter</span>
-                    <?php endif; ?>
-                    <!-- Swapped buttons: Preview first, then Publish (grouped closely) -->
-                    <div class="post-actions-buttons">
-                        <button type="submit" name="preview" value="1" class="btn-outline">Önizleme</button>
-                        <?php if (is_user_premium($user_id) || is_admin()): ?>
-                            <button type="submit" name="schedule_mode" value="1" class="btn-outline">Zamanla</button>
-                        <?php endif; ?>
-                        <button type="submit" name="publish" value="1" class="btn-post">Paylaş</button>
-                    </div>
-                </div>
             </form>
 
             <?php if ($user_id): ?>
@@ -833,15 +886,15 @@ if ($user_id) {
         <?php endif; ?>
 
         <div class="timeline-tabs">
-            <div class="tab-links" role="tablist" aria-label="Zaman akışı sekmeleri">
-                <a href="<?= $basePathTrimmed ?>/akis<?= $sid_query ?>" class="tab-link <?= $feed === 'general' ? 'active' : '' ?>">
+            <nav class="tab-links" aria-label="Akış filtreleri">
+                <a href="<?= $basePathTrimmed ?>/akis<?= $sid_query ?>" class="tab-link <?= $feed === 'general' ? 'active' : '' ?>"<?= $feed === 'general' ? ' aria-current="page"' : '' ?>>
                     Akış
                     <?php if ($general_new_count > 0): ?>
                         <span class="tab-count"><?= $general_new_count > 99 ? '99+' : $general_new_count ?></span>
                     <?php endif; ?>
                 </a>
                 <?php if ($user_id): ?>
-                    <a href="<?= $basePathTrimmed ?>/akis/kuyruk<?= $sid_query ?>" class="tab-link <?= $feed === 'followed' ? 'active' : '' ?>">
+                    <a href="<?= $basePathTrimmed ?>/akis/kuyruk<?= $sid_query ?>" class="tab-link <?= $feed === 'followed' ? 'active' : '' ?>"<?= $feed === 'followed' ? ' aria-current="page"' : '' ?>>
                         Kuyruk
                         <?php if ($followed_new_count > 0): ?>
                             <span class="tab-count"><?= $followed_new_count > 99 ? '99+' : $followed_new_count ?></span>
@@ -850,7 +903,7 @@ if ($user_id) {
                 <?php else: ?>
                     <span class="tab-link muted">Kuyruk</span>
                 <?php endif; ?>
-            </div>
+            </nav>
         </div>
 
         <!-- Unified Feed (Posts + Public Group Posts) -->
@@ -1012,11 +1065,12 @@ if ($user_id) {
                     <li class="nav-item">
                         <div class="suggestion-row">
                             <div class="suggestion-name">
+                                <?= render_user_avatar($s, 26, 'sidebar-suggestion-avatar', true, true) ?>
                                 <a href="<?= profile_url($s['username']) ?>" class="link-reset">@<?= htmlspecialchars($s['username']) ?></a>
                             </div>
                             <div class="suggestion-action">
                                 <form method="POST" action="<?= BASE_PATH ?>/api/follow.php" class="form-inline">
-                                    <input type="hidden" name="csrf_token" value="<?= generate_csrf_token() ?>">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? generate_csrf_token()) ?>">
                                     <input type="hidden" name="following_id" value="<?= $s['id'] ?>">
                                     <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
                                     <button class="follow-btn-compact" type="submit">kuyruk</button>
@@ -1026,7 +1080,7 @@ if ($user_id) {
                     </li>
                     <?php endforeach; ?>
                 </ul>
-                <div class="text-right mt-5"><a href="<?= BASE_PATH ?>/suggestions.php">Daha fazla »</a></div> 
+                <div class="text-right mt-5"><a href="<?= BASE_PATH ?>/onerilenler">Daha fazla »</a></div>
             <?php endif; ?>
         </div>
         <?php endif; ?>

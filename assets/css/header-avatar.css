@@ -1,0 +1,115 @@
+.header-container {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+/* Keep header avatars bounded even when CSP blocks inline style attributes. */
+.header-user-link .avatar-frame,
+.header-user-link .header-user-avatar {
+    box-sizing: border-box;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    flex: 0 0 40px;
+    border-radius: 50%;
+    overflow: hidden;
+}
+
+.header-user-link .avatar-frame {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+}
+
+.header-user-link img.header-user-avatar {
+    display: block;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+/* Keep flex layout inside, not on, Safari 13's native summary element. */
+.header-account-menu > .header-user-link {
+    display: block;
+}
+
+.header-user-content {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.header-user-content > * + * {
+    margin-left: 8px;
+}
+
+.header-user-content > .header-account-chevron {
+    margin-left: 12px;
+}
+
+@media (min-width: 921px) {
+    .header-container > .header-content {
+        padding-top: 3px;
+        padding-bottom: 3px;
+    }
+
+    .header-container .accessibility-trigger {
+        width: 32px;
+        height: 32px;
+        padding: 3px;
+    }
+
+    .header-container .header-user-link .avatar-frame,
+    .header-container .header-user-link .header-user-avatar {
+        width: 32px !important;
+        height: 32px !important;
+        min-width: 32px !important;
+        max-width: 32px !important;
+        min-height: 32px !important;
+        max-height: 32px !important;
+        flex-basis: 32px !important;
+    }
+
+    .header-container .header-account-menu > summary {
+        padding: 0 4px;
+    }
+
+    .header-container .header-nav .menu-links > .header-auth-button {
+        box-sizing: border-box;
+        min-height: 32px;
+        padding: 5px 12px;
+    }
+
+    .page-index .sidebar-section.invite .invite-btn {
+        padding: 5px 12px;
+    }
+
+    @supports not selector(:is(*)) {
+        /* Equivalent to the desktop range query that Safari 13 cannot parse. */
+        .header-container > .header-content {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(240px, 1.8fr) minmax(0, 1fr);
+        }
+
+        .header-search {
+            min-width: 72px;
+        }
+
+        .header-user-link .header-username {
+            display: block;
+            max-width: 24ch;
+        }
+
+        .header-actions {
+            gap: 0;
+        }
+
+        .header-actions > .header-nav {
+            margin-left: 8px;
+        }
+    }
+}

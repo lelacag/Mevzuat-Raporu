@@ -1,0 +1,177 @@
+/* Styles specifically for post-level comment forms and post page comment UI */
+.post-form-container { max-width: 560px; margin: 18px 0; box-sizing: border-box; }
+.post-form-container .post-form { padding: 12px; border: 1px solid #eee; background: #fff; border-radius: 6px; }
+.post-form-actions { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
+..post-card-comment-form { margin-top: 12px; padding: 10px; border: 1px solid #eee; background:#fff; border-radius:6px; }
+.post-card-comment-form form { display: flex; align-items: center; gap: 8px; }
+.post-card-comment-input { flex: 1; min-width: 0; padding:10px 12px; border:1px solid #e6e6e6; border-radius:6px; box-sizing:border-box; font-size:14px; color:#333; }
+.post-comment-submit { padding: 9px 14px; border-radius: 6px; border: 1px solid #315b21; background: #315b21; color: #fff; cursor: pointer; font-weight: 600; }
+.post-comment-submit:hover { background: #27491b; }
+.post-card-comment-input:focus { outline: none; border-color:#cfdfe8; box-shadow: 0 0 0 3px rgba(95,170,120,0.06); }
+.form-no-padding .post-card-comment-input { margin:0; }
+@media (max-width: 720px) {
+    .post-form-container, .post-card-comment-form { max-width: 100%; width: 100%; padding: 8px; }
+}
+
+/* ===== CSP-compliant component styles (replaces inline style= attributes) ===== */
+
+/* Indented reply-thread wrapper (reply-card.php, display_depth=1 always) */
+.comment-thread--indented {
+    margin-left: 30px;
+    border-left: 2px solid #e0e0e0;
+    padding-left: 15px;
+}
+
+/* ↳ yanıt badge shown on nested reply/comment headers */
+.reply-label {
+    color: #4d4d4d;
+    font-size: 10px;
+    background: #f0f0f0;
+    padding: 2px 6px;
+    border-radius: 3px;
+    margin-left: 5px;
+}
+
+/* "Bu mesaja cevap var" indicator beneath reply content */
+.reply-status {
+    margin: 8px 0 0;
+    color: #555;
+    font-size: 12px;
+}
+
+/* Soft-deleted reply placeholder */
+.comment-item.comment-deleted {
+    opacity: 1;
+    background: #fafafa;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+.comment-item.comment-deleted .comment-content {
+    color: #4d4d4d;
+    font-style: italic;
+}
+.deleted-notice {
+    color: #4d4d4d;
+    font-style: italic;
+}
+.deleted-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: #eee;
+    color: #4d4d4d;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.comment-author-deleted {
+    color: #4d4d4d;
+    font-weight: 600;
+}
+.deleted-parent-indicator {
+    margin: 6px 0 4px;
+    padding: 4px 8px;
+    border-left: 3px solid #ccc;
+    color: #4d4d4d;
+    font-size: 11px;
+    background: #f7f7f7;
+}
+
+/* Nested thread indentation stripe for .comment-replies children */
+.comment-replies .comment-thread {
+    border-left: 2px solid #e0e0e0;
+    padding-left: 15px;
+}
+
+/* Event-comment nested replies container */
+.event-comment-replies {
+    margin-left: 18px;
+    margin-top: 8px;
+}
+
+/* Group-comment item vertical rhythm + top-level divider */
+.comment-thread > .comment-item {
+    padding: 15px 0;
+    border-bottom: 1px solid #eee;
+}
+.comment-replies .comment-thread > .comment-item {
+    border-bottom: none;
+}
+
+/* Group-comment header bottom spacing */
+.comment-thread .comment-header {
+    margin-bottom: 8px;
+}
+
+/* Group-comment content sizing */
+.comment-thread .comment-content {
+    font-size: 13px;
+    line-height: 1.6;
+    margin-bottom: 10px;
+}
+
+/* Group-comment author colour */
+.gc-author {
+    color: #2e7d32;
+    font-weight: 600;
+}
+
+/* Group-post card: separator dot and group-name link */
+.group-post-meta-sep  { color: #666; font-size: 11px; }
+.group-post-meta-link { color: #666; text-decoration: none; font-size: 11px; display: inline-block; }
+
+/* Event-update card: image wrapper */
+.eu-image-wrap     { margin-bottom: 10px; }
+.eu-image-wrap img { max-width: 100%; border-radius: 6px; }
+
+/* Report form inline margin */
+.report-form { margin-top: 8px; }
+
+/* Inline/inline-block action forms */
+.action-form-inline       { display: inline;       margin: 0; }
+.action-form-inline-block { display: inline-block; }
+.action-form-report       { display: inline-block; margin-left: 6px; }
+
+/* Event-comment feed "Etkinlikte gör" link row */
+.event-comment-see-link { margin-top: 8px; font-size: 12px; }
+
+/* Test-question number badge */
+.test-question-number { font-weight: bold; margin-bottom: 4px; }
+
+/* General-purpose top-margin utility */
+.mt-8 { margin-top: 8px; }
+
+#composer-form, .post-emoji-form { position: relative; }
+.post-emoji-picker { flex: 0 0 auto; }
+.post-emoji-picker summary { cursor: pointer; list-style: none; }
+.post-emoji-picker summary::-webkit-details-marker { display: none; }
+.post-emoji-picker summary .composer-icon { display: block; width: 18px; height: 18px; }
+.post-emoji-form .post-emoji-picker summary { display: inline-flex; padding: 6px; color: inherit; }
+.post-emoji-panel {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 8px;
+    width: min(280px, calc(100% - 16px));
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #fff;
+    color: #333;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, .15);
+}
+.post-emoji-panel p { margin: 0 0 8px; font-size: 12px; }
+.post-emoji-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.post-emoji-options button {
+    padding: 4px;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 20px;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+.post-emoji-options button:hover, .post-emoji-options button:focus-visible { background: #e8f5e9; }

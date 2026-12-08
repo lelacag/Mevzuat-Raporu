@@ -248,7 +248,7 @@ include __DIR__ . '/_nav.php';
         <div class="charts-grid">
             <div class="chart-card">
                 <h4>Yeni Kayıtlar (Son 30 Gün)</h4>
-                <?php echo render_sparkline_svg($users_series, 420, 80, '#5a9a3c'); ?>
+                <?php echo render_sparkline_svg($users_series, 420, 80, '#407b28'); ?>
             </div>
             <div class="chart-card">
                 <h4>Gönderiler (Son 30 Gün)</h4>

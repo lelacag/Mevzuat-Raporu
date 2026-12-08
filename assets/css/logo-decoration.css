@@ -1,0 +1,18 @@
+.logo-decoration-group {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+.logo-decoration-group .landing-logo {
+    min-width: 0;
+}
+.logo-decoration-link {
+    display: inline-flex;
+    flex: 0 0 auto;
+}
+.logo-decoration {
+    object-fit: contain;
+    flex: 0 0 auto;
+    margin: 0 4px;
+    display: block;
+}

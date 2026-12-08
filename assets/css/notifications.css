@@ -1,0 +1,61 @@
+.notifications-grid .notification-card .notification-icon {
+    flex: 0 0 32px;
+    background: transparent;
+    color: #387b35;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+.notifications-grid .notification-icon svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.tab-links .tab-icon { color: #387b35; }
+.notification-mark-all-form { margin: 12px 0 0; }
+.notification-sidebar-widget .btn-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 18px;
+}
+.notification-mark-all {
+    border: 1px solid #b5b5b5;
+    border-radius: 5px;
+    background: linear-gradient(to bottom, #f8f8f8 0%, #e8e8e8 48%, #d8d8d8 100%);
+    color: #333;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 2px 0 #aaa;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.notification-mark-all:hover {
+    background: linear-gradient(to bottom, #fff 0%, #eee 48%, #dedede 100%);
+    color: #222;
+}
+.notification-mark-all:focus-visible { outline: 2px solid #555; outline-offset: 3px; }
+
+.notification-empty-desc,
+.notification-meta,
+.notification-preview {
+    color: #404040;
+}
+
+.notification-user,
+.notifications-grid .notification-postid,
+.btn-mark-read {
+    color: #304f20;
+}
+
+.notification-user,
+.notifications-grid .notification-postid {
+    text-decoration: underline;
+}

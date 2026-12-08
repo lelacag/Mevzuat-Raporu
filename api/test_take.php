@@ -55,7 +55,7 @@ foreach ($test['questions'] as $question) {
     }
 }
 
-// Calculate the result and optionally store an authenticated attempt.
+// Calculate the result and store the attempt (guests are stored with a NULL user_id).
 $sum = 0;
 foreach ($test['questions'] as $question) {
     $qid = (int)$question['id'];
@@ -75,29 +75,31 @@ foreach ($test['questions'] as $question) {
     }
 }
 
-$result_out = null;
-$last_out = '';
-foreach ($test['thresholds'] as $threshold) {
-    $last_out = $threshold['out_text'] ?? '';
-    $threshold_value = isset($threshold['value']) ? (int)$threshold['value'] : 0;
-    if ($sum <= $threshold_value) {
-        $result_out = $threshold['out_text'] ?? '';
-        break;
-    }
-}
-if ($result_out === null) {
-    $result_out = $last_out ?: 'Sonuç bulunamadı.';
-}
+$result = get_test_result_for_score($test, $sum);
 
-if ($user_id) {
+{
     try {
-        record_test_attempt($user_id, $test_id, $answers, true);
+        $saved = record_test_attempt($user_id ?: null, $test_id, $answers, true);
     } catch (Throwable $e) {
         error_log('api/test_take.php record_test_attempt error: ' . $e->getMessage());
+        $_SESSION['flash_error'] = 'Tahlil sonucu kaydedilemedi. Lütfen tekrar deneyin.';
+        header('Location: ' . $referer);
+        exit;
+    }
+    if (isset($saved['error'])) {
+        $_SESSION['flash_error'] = 'Tahlil sonucu kaydedilemedi. Lütfen tekrar deneyin.';
+        header('Location: ' . $referer);
+        exit;
     }
 }
 
-$_SESSION['test_results'][$test_id] = ['sum' => $sum, 'out' => $result_out];
-$_SESSION['flash'] = 'Tahlil sonucu hesaplandı.';
-header('Location: ' . $referer);
+$_SESSION['test_results'][$test_id] = $result;
+
+// New flow: show the result on its own page instead of back on the referer.
+$seo_slug = $test['slug'] ?? (function_exists('generate_slug') ? generate_slug($test['title']) . '-' . $test['id'] : 'tahlil-' . $test['id']);
+$result_url = BASE_PATH . '/tahlil/' . rawurlencode($seo_slug) . '/' . (int)$test['id'] . '/sonuc';
+if (!empty($referer)) {
+    $result_url .= '?ref=' . rawurlencode($referer);
+}
+header('Location: ' . $result_url);
 exit;

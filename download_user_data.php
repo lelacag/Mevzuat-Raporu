@@ -66,6 +66,8 @@ $account_fields = [
     ['Yanıt Bildirimi', !empty($user['notify_on_reply']) ? 'Açık' : 'Kapalı'],
     ['Rapor Bildirimi', !empty($user['notify_on_report']) ? 'Açık' : 'Kapalı'],
     ['Sistem Bildirimi', !empty($user['notify_on_system']) ? 'Açık' : 'Kapalı'],
+    ['Oyun Bildirimi', !empty($user['notify_on_games']) ? 'Açık' : 'Kapalı'],
+    ['Avatar Çevrimiçi Göstergesi', !empty($user['show_online_indicator']) ? 'Açık' : 'Kapalı'],
 ];
 
 if (array_key_exists('phone_number', $user)) {

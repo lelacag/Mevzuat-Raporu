@@ -10,9 +10,10 @@ if (!$slug) {
     exit;
 }
 
-$stmtG = query("SELECT id, slug, name FROM groups_table WHERE slug = ? LIMIT 1", [$slug]);
+$stmtG = query("SELECT id, slug, name FROM groups_table WHERE slug = ? AND is_private = 0 LIMIT 1", [$slug]);
 $group = $stmtG->fetch(PDO::FETCH_ASSOC);
 if (!$group) {
+    header('Cache-Control: private, no-store');
     http_response_code(404);
     echo 'Group not found';
     exit;
@@ -22,7 +23,7 @@ $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : '
 
 // compute last-modified + etag for group feed
 try {
-    $lmStmt = $pdo->prepare("SELECT MAX(created_at) AS lm, COUNT(*) AS c FROM group_posts WHERE group_id = ?");
+    $lmStmt = $pdo->prepare("SELECT MAX(created_at) AS lm, COUNT(*) AS c FROM group_posts WHERE group_id = ? AND deleted_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= UTC_TIMESTAMP())");
     $lmStmt->execute([$group['id']]);
     $lmRow = $lmStmt->fetch(PDO::FETCH_ASSOC);
     $lastModifiedGroup = $lmRow && $lmRow['lm'] ? gmdate('D, d M Y H:i:s', strtotime($lmRow['lm'])) . ' GMT' : gmdate('D, d M Y H:i:s') . ' GMT';
@@ -63,7 +64,7 @@ echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
   <ttl>1</ttl>
 <?php
 try {
-    $stmt = $pdo->prepare("SELECT gp.id, gp.content, gp.created_at, u.username FROM group_posts gp JOIN users u ON gp.user_id = u.id WHERE gp.group_id = ? ORDER BY gp.created_at DESC LIMIT 50");
+    $stmt = $pdo->prepare("SELECT gp.id, gp.content, gp.created_at, u.username FROM group_posts gp JOIN users u ON gp.user_id = u.id WHERE gp.group_id = ? AND gp.deleted_at IS NULL AND (gp.scheduled_at IS NULL OR gp.scheduled_at <= UTC_TIMESTAMP()) ORDER BY gp.created_at DESC LIMIT 50");
     $stmt->execute([$group['id']]);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $rel = '/g/' . $group['slug'] . '/post/' . $row['id'];
@@ -76,7 +77,7 @@ try {
         $excerpt = trim(strip_tags(mb_substr($row['content'], 0, 80)));
         if ($excerpt === '') $excerpt = 'Group post';
         $title = $row['username'] . ': ' . $excerpt;
-        $content_html = render_rich_text($row['content']);
+        $content_html = render_rich_text($row['content'], content_mention_resolution('group_post', $row['id'], $row['content']));
         preg_match_all('/#([\p{L}0-9_\-]+)/u', $row['content'], $tagMatches);
         $tags = array_map(function($t){ return mb_strtolower($t, 'UTF-8'); }, $tagMatches[1] ?? []);
         ?>

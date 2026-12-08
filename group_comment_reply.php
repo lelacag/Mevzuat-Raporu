@@ -20,7 +20,7 @@ if (!$comment_id || !$post_id) {
 }
 
 // Get the parent comment
-$stmt = query("SELECT c.*, u.username, gp.group_id, g.slug, g.name as group_name
+$stmt = query("SELECT c.*, u.username, gp.group_id, gp.scheduled_at AS post_scheduled_at, g.slug, g.name as group_name, COALESCE(g.is_private, 0) as is_private
                FROM group_post_comments c 
                JOIN users u ON c.user_id = u.id 
                JOIN group_posts gp ON c.post_id = gp.id
@@ -30,6 +30,11 @@ $parent_comment = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$parent_comment) {
     $_SESSION['flash_error'] = 'Yorum bulunamadı';
+    header('Location: ' . BASE_PATH . '/topluluklar');
+    exit;
+}
+if ((int)$parent_comment['post_id'] !== (int)$post_id) {
+    $_SESSION['flash_error'] = 'Geçersiz istek';
     header('Location: ' . BASE_PATH . '/topluluklar');
     exit;
 }
@@ -55,9 +60,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         // Censor bad words
         $censored = censor_bad_words($content);
         $filtered_content = $censored['clean'];
-        
-        $stmt = query("INSERT INTO group_post_comments (post_id, user_id, parent_id, content) VALUES (?, ?, ?, ?)", 
-                      [$post_id, $user_id, $comment_id, $filtered_content]);
+        $mentions = mention_resolution_enabled() ? confirm_mention_request($filtered_content) : null;
+        $pdo = db_connect();
+        try {
+            if ($mentions !== null) {
+                $pdo->beginTransaction();
+            }
+            query("INSERT INTO group_post_comments (post_id, user_id, parent_id, content) VALUES (?, ?, ?, ?)",
+                [$post_id, $user_id, $comment_id, $filtered_content]);
+            $newCommentId = (int)$pdo->lastInsertId();
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, 'group_comment', $newCommentId, $filtered_content, $mentions);
+                if (!empty($parent_comment['post_scheduled_at']) && schedule_post_utc_timestamp($parent_comment['post_scheduled_at']) > time()) {
+                    queue_mention_delivery($pdo, 'group_comment', $newCommentId);
+                }
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('group_comment_reply: ' . $e->getMessage());
+            $_SESSION['flash_error'] = 'Yanıt eklenemedi';
+            header('Location: ' . BASE_PATH . '/group_post.php?id=' . $post_id);
+            exit;
+        }
+        if ($mentions !== null && (empty($parent_comment['post_scheduled_at']) || schedule_post_utc_timestamp($parent_comment['post_scheduled_at']) <= time())) {
+            try {
+                notify_confirmed_mentions($mentions, $user_id, 'group',
+                    group_post_url($slug, (int)$post_id) . '#comment-' . $newCommentId,
+                    $parent_comment['group_id'], !empty($parent_comment['is_private']));
+            } catch (Throwable $e) {
+                error_log('group reply mention notification: ' . $e->getMessage());
+                $_SESSION['flash_error'] = 'Bahsetme bildirimi gönderilemedi.';
+            }
+        }
         // Notifications: reply to comment and notify post author too
         try {
             // Notify parent comment author
@@ -111,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     <span class="muted small" style="margin-left:8px;"><?= format_time($parent_comment['created_at']) ?></span>
                 </div> 
                 <div style="font-size:13px;color:#333;line-height:1.5;">
-                    <?= nl2br(linkify_mentions($parent_comment['content'])) ?>
+                    <?= nl2br(linkify_mentions($parent_comment['content'], content_mention_resolution('group_comment', $parent_comment['id'], $parent_comment['content']))) ?>
                 </div>
             </div>
         </div>

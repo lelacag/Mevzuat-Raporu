@@ -18,25 +18,27 @@ $direct_link = event_view_url((int)$cm['event_id'], $cm['event_title'] ?? '') . 
     </div>
 
     <div class="post-card-content">
-        <?= nl2br(linkify_text(htmlspecialchars($cm['content'] ?? '')) ) ?>
+        <?php $comment_content = $cm['content'] ?? ''; $comment_mentions = function_exists('content_mention_resolution') ? content_mention_resolution('event_comment', $cm['id'], $comment_content) : null; ?>
+        <?= nl2br($comment_mentions === null ? linkify_text(htmlspecialchars($comment_content)) : linkify_text($comment_content, $comment_mentions)) ?>
         <div class="event-comment-see-link"><a href="<?= $direct_link ?>">Etkinlikte gör</a></div>
     </div>
 
     <div class="post-card-actions mt-8">
+        <?php $reshare_type = 'event_comment'; $reshare_id = (int)$cm['id']; require __DIR__ . '/reshare-source-actions.php'; ?>
         <form method="POST" action="<?= BASE_PATH ?>/api/event_comment_like.php" class="action-form action-form-inline-block">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generate_csrf_token()) ?>">
             <input type="hidden" name="comment_id" value="<?= (int)$cm['id'] ?>">
             <input type="hidden" name="event_id" value="<?= (int)$cm['event_id'] ?>">
             <input type="hidden" name="referer" value="<?= $direct_link ?>">
-            <button class="action-btn like-btn">♡ <?= (int)($cm['likes_count'] ?? 0) ?> Beğen</button>
+            <button class="post-action like-btn" type="submit" title="Beğen: <?= (int)($cm['likes_count'] ?? 0) ?>" aria-label="Beğen: <?= (int)($cm['likes_count'] ?? 0) ?>"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#heart"></use></svg> <span class="post-action-count"><?= (int)($cm['likes_count'] ?? 0) ?></span></button>
         </form>
 
         <!-- Yorum counter (shows reply count) -->
-        <a class="action-btn" href="<?= $direct_link ?>">💬 <?= (int)($cm['replies_count'] ?? 0) ?> Yorum</a>
+        <a class="post-action" href="<?= $direct_link ?>" title="Yorum: <?= (int)($cm['replies_count'] ?? 0) ?>" aria-label="Yorum: <?= (int)($cm['replies_count'] ?? 0) ?>"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#comment"></use></svg> <span class="post-action-count"><?= (int)($cm['replies_count'] ?? 0) ?></span></a>
 
         <!-- (removed inline reply — replaced by post-card style textbox below) -->
         <?php if (!get_current_user_id()): ?>
-            <a class="action-btn" href="<?= BASE_PATH ?>/giris">↩️ Yanıtla</a>
+            <a class="post-action" href="<?= BASE_PATH ?>/giris" title="Yanıtla" aria-label="Yanıtla"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#reply"></use></svg></a>
         <?php endif; ?>
 
         <!-- Report (bildir) - moved into actions to match post-card layout -->
@@ -47,11 +49,19 @@ $direct_link = event_view_url((int)$cm['event_id'], $cm['event_title'] ?? '') . 
                 <input type="hidden" name="event_id" value="<?= (int)$cm['event_id'] ?>">
                 <input type="hidden" name="reason" value="spam">
                 <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI'] ?? BASE_PATH . '/index.php') ?>">
-                <button class="action-btn report-btn" type="submit">⚠️ Bildir</button>
+                <button class="post-action report-btn" type="submit" title="Bildir" aria-label="Bildir"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#report"></use></svg></button>
             </form>
         <?php elseif (!get_current_user_id()): ?>
-            <a class="action-btn" href="<?= BASE_PATH ?>/giris">⚠️ Bildir</a>
+            <a class="post-action" href="<?= BASE_PATH ?>/giris" title="Bildir" aria-label="Bildir"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#report"></use></svg></a>
         <?php endif; ?>
+        <?php
+        $share = [
+            'path' => $direct_link,
+            'notice' => 'Etkinlikleri yalnızca premium üyeler ve yöneticiler görebilir.',
+        ];
+        require __DIR__ . '/share-menu.php';
+        unset($share);
+        ?>
     </div>
 
     <!-- Place reply textbox under the card like ordinary post cards -->

@@ -27,6 +27,7 @@ $active_perm_keys = [
     'view_reports',
     'moderate_content',
     'manage_bad_words',
+    'manage_nlp_corrections',
     'manage_whitelist',
     'manage_roles',
     'manage_events',
@@ -40,7 +41,7 @@ $active_perm_keys = [
 $perm_groups = [
     'panel' => ['view_admin_dashboard'],
     'users' => ['manage_users', 'approve_profiles', 'manage_roles', 'manage_badges'],
-    'content' => ['view_reports', 'moderate_content', 'manage_bad_words', 'manage_whitelist'],
+    'content' => ['view_reports', 'moderate_content', 'manage_bad_words', 'manage_nlp_corrections', 'manage_whitelist'],
     'events' => ['manage_events'],
     'billing' => ['manage_billing', 'view_billing_reports'],
     'comms' => ['manage_notifications'],

@@ -72,90 +72,10 @@ function get_app_sign_key(): string
     if ($fallback === false || $fallback === '') {
         throw new RuntimeException('Signing key not configured');
     }
+    if (strlen($fallback) < 32) {
+        throw new RuntimeException('URL_SESSION_SECRET must contain at least 32 bytes');
+    }
     return $fallback;
-}
-
-function get_app_ed25519_key_raw(string $envName, int $expectedLength): ?string
-{
-    $encoded = getenv($envName);
-    if ($encoded === false || $encoded === '') {
-        return null;
-    }
-    $raw = base64_decode($encoded, true);
-    if ($raw === false || strlen($raw) !== $expectedLength) {
-        throw new RuntimeException(sprintf('%s must be base64 of %d raw bytes', $envName, $expectedLength));
-    }
-    return $raw;
-}
-
-function has_app_ed25519_support(): bool
-{
-    return function_exists('sodium_crypto_sign_detached') && function_exists('sodium_crypto_sign_verify_detached');
-}
-
-function get_app_ed25519_private_key_raw(): ?string
-{
-    if (!has_app_ed25519_support()) {
-        return null;
-    }
-
-    $encoded = getenv('APP_ED25519_PRIVATE_KEY_BASE64');
-    if ($encoded === false || $encoded === '') {
-        return null;
-    }
-
-    $raw = base64_decode($encoded, true);
-    if ($raw === false) {
-        throw new RuntimeException('APP_ED25519_PRIVATE_KEY_BASE64 is not valid base64');
-    }
-
-    if (strlen($raw) === 64) {
-        return $raw;
-    }
-
-    if (strlen($raw) === 32) {
-        $keypair = sodium_crypto_sign_seed_keypair($raw);
-        return sodium_crypto_sign_secretkey($keypair);
-    }
-
-    throw new RuntimeException('APP_ED25519_PRIVATE_KEY_BASE64 must be base64 of 32 seed bytes or 64 secretkey bytes');
-}
-
-function get_app_ed25519_public_key_raw(): ?string
-{
-    if (!has_app_ed25519_support()) {
-        return null;
-    }
-    $publicLen = defined('SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES') ? SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES : 32;
-    return get_app_ed25519_key_raw('APP_ED25519_PUBLIC_KEY_BASE64', $publicLen);
-}
-
-function app_ed25519_sign(string $payload): string
-{
-    $private = get_app_ed25519_private_key_raw();
-    if ($private === null) {
-        throw new RuntimeException('Ed25519 signing is not configured or not supported by this PHP build');
-    }
-    return sodium_crypto_sign_detached($payload, $private);
-}
-
-function app_ed25519_verify(string $payload, string $signature): bool
-{
-    $public = get_app_ed25519_public_key_raw();
-    if ($public === null) {
-        return false;
-    }
-    return sodium_crypto_sign_verify_detached($signature, $payload, $public);
-}
-
-function has_app_ed25519_signing(): bool
-{
-    return get_app_ed25519_private_key_raw() !== null;
-}
-
-function has_app_ed25519_verification(): bool
-{
-    return get_app_ed25519_public_key_raw() !== null;
 }
 
 function hmac_sha512(string $data, ?string $raw_key = null): string
@@ -185,9 +105,6 @@ function _app_base64url_decode(string $data): string
 
 function app_sign_payload_base64(string $payload): string
 {
-    if (has_app_ed25519_signing()) {
-        return _app_base64url_encode(app_ed25519_sign($payload));
-    }
     return _app_base64url_encode(hmac_sha512($payload));
 }
 
@@ -196,9 +113,6 @@ function app_verify_payload_base64(string $payload, string $signature_b64): bool
     $signature_raw = _app_base64url_decode($signature_b64);
     if ($signature_raw === false) {
         return false;
-    }
-    if (has_app_ed25519_verification()) {
-        return app_ed25519_verify($payload, $signature_raw);
     }
     return hash_equals(hmac_sha512($payload), $signature_raw);
 }

@@ -34,6 +34,43 @@ if (!function_exists('format_time')) {
     }
 }
 
+if (!function_exists('format_post_card_time')) {
+    function format_post_card_time($timestamp, ?DateTimeImmutable $now = null): string {
+        if (empty($timestamp)) {
+            return '—';
+        }
+
+        $timezone = new DateTimeZone(date_default_timezone_get());
+        $date = $timestamp instanceof DateTimeInterface
+            ? DateTimeImmutable::createFromInterface($timestamp)
+            : new DateTimeImmutable($timestamp, new DateTimeZone('UTC'));
+        $date = $date->setTimezone($timezone);
+        $now = ($now ?? new DateTimeImmutable('now', $timezone))->setTimezone($timezone);
+        $elapsed = $now->getTimestamp() - $date->getTimestamp();
+
+        if ($elapsed < 0) {
+            $months = [1 => 'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+            return $date->format('j') . ' ' . $months[(int)$date->format('n')] . ' ' . $date->format('Y • H:i');
+        }
+        if ($elapsed < 60) {
+            return $elapsed . ' Sn';
+        }
+        if ($elapsed < 3600) {
+            return intdiv($elapsed, 60) . ' Dakika';
+        }
+        if ($elapsed < 86400) {
+            return intdiv($elapsed, 3600) . ' Saat';
+        }
+
+        $months = [1 => 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+        $result = $date->format('j') . ' ' . $months[(int)$date->format('n')];
+        if ($date->format('Y') !== $now->format('Y')) {
+            $result .= ' ' . $date->format('Y');
+        }
+        return $result;
+    }
+}
+
 if (!function_exists('format_time_relative')) {
     /**
      * Format time as relative string (e.g., "2 hours ago")

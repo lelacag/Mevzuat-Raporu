@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../modules/event_map.php';
 
 $db = db_connect();
 $current_user_id = get_current_user_id();
@@ -54,7 +55,7 @@ if (
         $mime = null;
         if (function_exists('finfo_open')) {
             $fi = finfo_open(FILEINFO_MIME_TYPE);
-            if ($fi) { $mime = finfo_file($fi, $file['tmp_name']); finfo_close($fi); }
+            if ($fi) { $mime = finfo_file($fi, $file['tmp_name']); unset($fi); }
         }
         if (!$mime && function_exists('mime_content_type')) {
             $mime = mime_content_type($file['tmp_name']);
@@ -96,7 +97,10 @@ if (
             'title'          => trim($_POST['title'] ?? ''),
             'description'    => trim($_POST['description'] ?? ''),
             'event_date'     => trim($_POST['event_date'] ?? ''),
+            'recurrence'     => !empty($_POST['is_recurring']) ? ($_POST['recurrence'] ?? '') : '',
             'location'       => trim($_POST['location'] ?? ''),
+            'latitude'       => $_POST['latitude'] ?? '',
+            'longitude'      => $_POST['longitude'] ?? '',
             'max_attendees'  => trim($_POST['max_attendees'] ?? ''),
             'cover_image'    => $cover_image,
             'tmp_token'      => $tmp_token,
@@ -216,6 +220,7 @@ if (
         $title         = trim($_POST['title'] ?? '');
         $description   = trim($_POST['description'] ?? '');
         $event_date    = trim($_POST['event_date'] ?? '');
+        $recurrence    = !empty($_POST['is_recurring']) ? ($_POST['recurrence'] ?? '') : null;
         $location      = trim($_POST['location'] ?? '') ?: null;
         $max_attendees = (isset($_POST['max_attendees']) && $_POST['max_attendees'] !== '') ? max(1, intval($_POST['max_attendees'])) : null;
         $cover_image   = trim($_POST['cover_image'] ?? '') ?: null;
@@ -226,16 +231,23 @@ if (
         if ($title === '')      $errors[] = 'Başlık gerekli.';
         if ($description === '') $errors[] = 'Açıklama gerekli.';
         if ($event_date === '') $errors[] = 'Etkinlik tarihi gerekli.';
+        if ($recurrence !== null && !in_array($recurrence, ['weekly', 'monthly', 'yearly'], true)) $errors[] = 'Geçerli bir tekrar sıklığı seçin.';
+        $coordinates = null;
+        try {
+            $coordinates = event_map_coordinates($_POST['latitude'] ?? '', $_POST['longitude'] ?? '');
+        } catch (InvalidArgumentException $error) {
+            $errors[] = $error->getMessage();
+        }
 
         if (empty($errors)) {
             if ($event_id) {
-                $stmt = $db->prepare("UPDATE events SET title = ?, description = ?, event_date = ?, location = ?, max_attendees = ?, cover_image = ?, is_active = ?, updated_at = NOW() WHERE id = ?");
-                $stmt->execute([$title, $description, $event_date, $location, $max_attendees, $cover_image, $is_active, $event_id]);
+                $stmt = $db->prepare("UPDATE events SET title = ?, description = ?, event_date = ?, recurrence = ?, location = ?, max_attendees = ?, cover_image = ?, is_active = ?, latitude = ?, longitude = ?, updated_at = NOW() WHERE id = ?");
+                $stmt->execute([$title, $description, $event_date, $recurrence, $location, $max_attendees, $cover_image, $is_active, $coordinates['latitude'] ?? null, $coordinates['longitude'] ?? null, $event_id]);
                 $_SESSION['flash'] = 'Etkinlik güncellendi.';
                 error_log('[ADMIN_EVENTS] Event updated id=' . intval($event_id) . ' by user=' . intval($current_user_id));
             } else {
-                $stmt = $db->prepare("INSERT INTO events (title, description, event_date, location, max_attendees, cover_image, created_by, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())");
-                $stmt->execute([$title, $description, $event_date, $location, $max_attendees, $cover_image, $current_user_id, $is_active]);
+                $stmt = $db->prepare("INSERT INTO events (title, description, event_date, recurrence, location, max_attendees, cover_image, created_by, is_active, latitude, longitude, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+                $stmt->execute([$title, $description, $event_date, $recurrence, $location, $max_attendees, $cover_image, $current_user_id, $is_active, $coordinates['latitude'] ?? null, $coordinates['longitude'] ?? null]);
                 $newId = $db->lastInsertId();
                 // Rename staging folder and link gallery images if tmp_token was used
                 $tmp_token_save = trim($_POST['tmp_token'] ?? '');
@@ -262,7 +274,10 @@ if (
                 'title'         => $title,
                 'description'   => $description,
                 'event_date'    => trim($_POST['event_date'] ?? ''),
+                'recurrence'    => $recurrence,
                 'location'      => trim($_POST['location'] ?? ''),
+                'latitude'      => is_scalar($_POST['latitude'] ?? '') ? trim((string)($_POST['latitude'] ?? '')) : '',
+                'longitude'     => is_scalar($_POST['longitude'] ?? '') ? trim((string)($_POST['longitude'] ?? '')) : '',
                 'max_attendees' => trim($_POST['max_attendees'] ?? ''),
                 'cover_image'   => trim($_POST['cover_image'] ?? ''),
                 'tmp_token'     => trim($_POST['tmp_token'] ?? ''),
@@ -336,7 +351,7 @@ if (!isset($show_modal)) {
     $show_modal = false;
 }
 if (!isset($modal_data)) {
-    $modal_data = ['id' => null, 'title' => '', 'description' => '', 'event_date' => '', 'location' => '', 'max_attendees' => '', 'cover_image' => '', 'tmp_token' => '', 'is_active' => 1];
+    $modal_data = ['id' => null, 'title' => '', 'description' => '', 'event_date' => '', 'recurrence' => '', 'location' => '', 'latitude' => '', 'longitude' => '', 'max_attendees' => '', 'cover_image' => '', 'tmp_token' => '', 'is_active' => 1];
 }
 if (!empty($_GET['action']) && in_array($_GET['action'], ['create','edit'])) {
     // Allow full admins and users with manage_events permission
@@ -351,7 +366,10 @@ if (!empty($_GET['action']) && in_array($_GET['action'], ['create','edit'])) {
                         'title'         => $ev['title'],
                         'description'   => $ev['description'],
                         'event_date'    => date('Y-m-d\TH:i', strtotime($ev['event_date'])),
+                        'recurrence'    => $ev['recurrence'] ?? '',
                         'location'      => $ev['location'] ?? '',
+                        'latitude'      => $ev['latitude'] ?? '',
+                        'longitude'     => $ev['longitude'] ?? '',
                         'max_attendees' => $ev['max_attendees'] ?? '',
                         'cover_image'   => $ev['cover_image'] ?? '',
                         'tmp_token'     => '',
@@ -471,10 +489,32 @@ if (!empty($show_modal)) {
                     </div>
 
                     <div class="form-group">
+                        <label for="ef_is_recurring"><input type="checkbox" id="ef_is_recurring" name="is_recurring" value="1" <?= !empty($modal_data['recurrence']) ? 'checked' : '' ?>> Tekrarlanan etkinlik</label>
+                        <label for="ef_recurrence">Tekrar sıklığı</label>
+                        <select class="form-control" id="ef_recurrence" name="recurrence">
+                            <option value="weekly" <?= ($modal_data['recurrence'] ?? '') === 'weekly' ? 'selected' : '' ?>>Her hafta</option>
+                            <option value="monthly" <?= ($modal_data['recurrence'] ?? '') === 'monthly' ? 'selected' : '' ?>>Her ay</option>
+                            <option value="yearly" <?= ($modal_data['recurrence'] ?? '') === 'yearly' ? 'selected' : '' ?>>Her yıl</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
                         <label for="ef_location">Konum / Mekan</label>
                         <input class="form-control" type="text" id="ef_location" name="location"
                                value="<?= htmlspecialchars($modal_data['location']) ?>"
                                placeholder="Örn. İstanbul, Beylikdüzü Meydan">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ef_latitude">Enlem <span class="event-field-note">(harita için isteğe bağlı)</span></label>
+                        <input class="form-control" type="number" id="ef_latitude" name="latitude" min="-90" max="90" step="any" inputmode="decimal"
+                               value="<?= htmlspecialchars((string)($modal_data['latitude'] ?? '')) ?>" placeholder="41.0082">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ef_longitude">Boylam <span class="event-field-note">(harita için isteğe bağlı)</span></label>
+                        <input class="form-control" type="number" id="ef_longitude" name="longitude" min="-180" max="180" step="any" inputmode="decimal"
+                               value="<?= htmlspecialchars((string)($modal_data['longitude'] ?? '')) ?>" placeholder="28.9784">
                     </div>
 
                     <div class="form-group">

@@ -23,6 +23,7 @@ $max_depth = 5;
 $is_deleted = !empty($comment['deleted_at']);
 $is_admin = function_exists('is_admin') && is_admin();
 $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
+$commenter = (!$is_deleted && !empty($comment['user_id'])) ? get_user((int)$comment['user_id']) : null;
 ?>
 
 <div class="comment-thread">
@@ -31,7 +32,10 @@ $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
             <?php if ($is_deleted): ?>
                 <span class="comment-author comment-author-deleted gc-author">@silinmiş</span>
             <?php else: ?>
-                <a href="<?= profile_url($author_username) ?>" class="comment-author gc-author">@<?= htmlspecialchars($author_username) ?></a>
+                <div class="group-comment-author-row">
+                    <?= render_user_avatar($commenter ?: ['username' => $author_username, 'profile_image' => $comment['profile_image'] ?? null], 40, 'group-comment-avatar', false) ?>
+                    <a href="<?= profile_url($author_username) ?>" class="comment-author gc-author">@<?= htmlspecialchars($author_username) ?></a>
+                </div>
             <?php endif; ?>
             <span class="comment-time"><?= $created_at ?></span>
             <?php if ($is_deleted): ?>
@@ -46,7 +50,7 @@ $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
             <?php if ($is_deleted): ?>
                 <div class="deleted-notice">Bu yanıt silinmiştir.</div>
             <?php else: ?>
-                <?= nl2br(linkify_mentions($content)) ?>
+                <?= nl2br(linkify_mentions($content, function_exists('content_mention_resolution') ? content_mention_resolution('group_comment', $comment_id, $content) : null)) ?>
             <?php endif; ?>
         </div>
 
@@ -60,7 +64,7 @@ $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
             </div>
         <?php endif; ?>
 
-        <div class="comment-actions">
+        <div class="comment-actions comment-icon-actions">
             <?php if ($user_id): ?>
                 <?php if (!$is_deleted): ?>
                     <form method="POST" action="<?= BASE_PATH ?>/api/group_comment_like.php" class="action-form">
@@ -68,23 +72,25 @@ $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
                         <input type="hidden" name="comment_id" value="<?= $comment_id ?>">
                         <input type="hidden" name="post_id" value="<?= $group_post_id ?>">
                         <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI'] ?? '') ?>">
-                        <button type="submit" class="action-btn like-btn <?= $is_liked ? 'liked' : '' ?>">
-                            <?= $is_liked ? '♥' : '♡' ?> <?= $likes_count ?> Beğen
+                        <button type="submit" class="action-btn like-btn <?= $is_liked ? 'liked' : '' ?>" title="Beğen: <?= $likes_count ?>" aria-label="Beğen: <?= $likes_count ?>" aria-pressed="<?= $is_liked ? 'true' : 'false' ?>">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#heart"></use></svg>
+                            <span class="post-action-count"><?= $likes_count ?></span>
                         </button>
                     </form>
 
                     <?php if ($depth < $max_depth): ?>
-                        <a href="<?= BASE_PATH ?>/group_comment_reply.php?comment_id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn reply-btn">
-                            ↩️ Yanıtla
+                        <a href="<?= BASE_PATH ?>/group_comment_reply.php?comment_id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn reply-btn" title="Yanıtla" aria-label="Yanıtla">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#reply"></use></svg>
                         </a>
                     <?php endif; ?>
+                    <?php $reshare_type = 'group_comment'; $reshare_id = $comment_id; require __DIR__ . '/reshare-source-actions.php'; ?>
 
                     <?php if ($user_id == ($comment['user_id'] ?? 0) || $is_admin): ?>
-                        <a href="<?= BASE_PATH ?>/group_comment_edit.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn edit-btn">
-                            ✏️ Düzenle
+                        <a href="<?= BASE_PATH ?>/group_comment_edit.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn edit-btn" title="Düzenle" aria-label="Düzenle">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#edit"></use></svg>
                         </a>
-                        <a href="<?= BASE_PATH ?>/group_comment_delete_confirm.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn delete-btn">
-                            🗑️ Sil
+                        <a href="<?= BASE_PATH ?>/group_comment_delete_confirm.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn delete-btn" title="Sil" aria-label="Sil">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#delete"></use></svg>
                         </a>
                     <?php else: ?>
                         <form method="POST" action="<?= BASE_PATH ?>/api/report.php" class="action-form">
@@ -93,21 +99,22 @@ $has_child_replies = !empty($nested_comments) && is_array($nested_comments);
                             <input type="hidden" name="target_id" value="<?= $comment_id ?>">
                             <input type="hidden" name="reason" value="spam">
                             <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI'] ?? '') ?>">
-                            <button type="submit" class="action-btn report-btn">
-                                ⚠️ Bildir
+                            <button type="submit" class="action-btn report-btn" title="Bildir" aria-label="Bildir">
+                                <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#report"></use></svg>
                             </button>
                         </form>
                     <?php endif; ?>
                 <?php elseif ($is_admin): ?>
-                    <a href="<?= BASE_PATH ?>/group_comment_delete_confirm.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn delete-btn">
-                        🗑️ Sil
+                    <a href="<?= BASE_PATH ?>/group_comment_delete_confirm.php?id=<?= $comment_id ?>&post_id=<?= $group_post_id ?>" class="action-btn delete-btn" title="Sil" aria-label="Sil">
+                        <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#delete"></use></svg>
                     </a>
                 <?php endif; ?>
             <?php else: ?>
                 <?php if (!$is_deleted): ?>
-                    <a href="<?= BASE_PATH ?>/giris" class="action-btn">♥ <?= $likes_count ?> Beğen</a>
-                    <a href="<?= BASE_PATH ?>/giris" class="action-btn">↩️ Yanıtla</a>
-                    <a href="<?= BASE_PATH ?>/giris" class="action-btn">⚠️ Bildir</a>
+                    <a href="<?= BASE_PATH ?>/giris" class="action-btn" title="Beğen: <?= $likes_count ?>" aria-label="Beğen: <?= $likes_count ?>"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#heart"></use></svg> <span class="post-action-count"><?= $likes_count ?></span></a>
+                    <a href="<?= BASE_PATH ?>/giris" class="action-btn" title="Yanıtla" aria-label="Yanıtla"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#reply"></use></svg></a>
+                    <?php $reshare_type = 'group_comment'; $reshare_id = $comment_id; require __DIR__ . '/reshare-source-actions.php'; ?>
+                    <a href="<?= BASE_PATH ?>/giris" class="action-btn" title="Bildir" aria-label="Bildir"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg?v=2#report"></use></svg></a>
                 <?php endif; ?>
             <?php endif; ?>
         </div>

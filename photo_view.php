@@ -6,8 +6,20 @@
  * Works for JPEG, PNG, TIFF, and more. No PHP extension dependencies.
  */
 
+require_once __DIR__ . '/includes/content_visibility.php';
+require_once __DIR__ . '/includes/photo_gallery.php';
+header('Cache-Control: private, no-store');
+$requested_image_id = (int)($_GET['id'] ?? 0);
+if ($requested_image_id <= 0 || !can_view_image_content($requested_image_id)) {
+    http_response_code(404);
+    exit('Not Found');
+}
+
 // ─── DOWNLOAD HANDLER (Runs BEFORE any HTML output) ──────────────────────────
 if (isset($_GET['download'])) {
+    if (session_status() === PHP_SESSION_ACTIVE && !session_write_close()) {
+        error_log('[PHOTO DOWNLOAD] Could not close session before serving file');
+    }
     require_once __DIR__ . '/includes/db.php';
 
     $image_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -82,7 +94,7 @@ if (isset($_GET['download'])) {
         $fi = finfo_open(FILEINFO_MIME_TYPE);
         if ($fi) {
             $mime = finfo_file($fi, $tempCleanPath);
-            finfo_close($fi);
+            unset($fi);
         }
     }
     if (!$mime) {
@@ -113,8 +125,6 @@ if (isset($_GET['download'])) {
 }
 
 // ─── NORMAL VIEW FLOW (HTML Page) ───────────────────────────────────────────
-require_once __DIR__ . '/includes/header.php';
-
 $image_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 if ($image_id <= 0) {
     http_response_code(404);
@@ -139,8 +149,63 @@ if (!$image) {
     exit('Not Found');
 }
 
+$gallery_is_group = empty($image['post_id']) && !empty($image['group_post_id']);
+$gallery_parent_id = (int)($image[$gallery_is_group ? 'group_post_id' : 'post_id'] ?? 0);
+$gallery_photo_ids = $gallery_parent_id
+    ? get_post_gallery_photos($pdo, $gallery_parent_id, (int)$image['user_id'], $gallery_is_group) : [];
+$gallery_index = array_search($image_id, $gallery_photo_ids, true);
+
+$META_TITLE = '@' . $image['username'] . ' — Fotoğraf — ' . SITE_NAME;
+$META_DESCRIPTION = mb_substr(trim((string)($image['tags'] ?? '')) ?: $META_TITLE, 0, 160, 'UTF-8');
+$META_IMAGE_ID = (int)$image['id'];
+$META_IMAGE_ALT = $META_DESCRIPTION;
+$CANONICAL_URL = full_url(BASE_PATH . '/foto/' . $image_id);
+require_once __DIR__ . '/includes/header.php';
+
 $is_owner = $current_user_id && (int)$current_user_id === (int)$image['user_id'];
 $is_admin_usr = function_exists('is_admin') ? is_admin() : false;
+$photo_description = '';
+$photo_description_edit_url = '';
+
+if (!empty($image['post_id'])) {
+    $description_stmt = $pdo->prepare(
+        'SELECT content, user_id FROM posts WHERE id = ? AND deleted_at IS NULL LIMIT 1'
+    );
+    $description_stmt->execute([(int)$image['post_id']]);
+    $description_post = $description_stmt->fetch(PDO::FETCH_ASSOC);
+    if ($description_post) {
+        $photo_description = (string)$description_post['content'];
+        if ($is_owner && (int)$description_post['user_id'] === (int)$image['user_id']) {
+            $article = function_exists('get_article_for_post')
+                ? get_article_for_post((int)$image['post_id'])
+                : null;
+            $photo_description_edit_url = $article
+                ? BASE_PATH . '/gunluk/duzenle/' . (int)$article['id']
+                : edit_post_url((int)$image['post_id']) . '?return_id=' . (int)$image['post_id'];
+        }
+    }
+} elseif (!empty($image['group_post_id'])) {
+    $description_stmt = $pdo->prepare(
+        'SELECT gp.content, gp.user_id, gt.slug
+         FROM group_posts gp
+         JOIN groups_table gt ON gt.id = gp.group_id
+         WHERE gp.id = ? AND gp.deleted_at IS NULL
+         LIMIT 1'
+    );
+    $description_stmt->execute([(int)$image['group_post_id']]);
+    $description_post = $description_stmt->fetch(PDO::FETCH_ASSOC);
+    if ($description_post) {
+        $photo_description = (string)$description_post['content'];
+        if ($is_owner && (int)$description_post['user_id'] === (int)$image['user_id']) {
+            $article = function_exists('get_article_for_group_post')
+                ? get_article_for_group_post((int)$image['group_post_id'])
+                : null;
+            $photo_description_edit_url = $article
+                ? BASE_PATH . '/gunluk/duzenle/' . (int)$article['id']
+                : group_edit_post_url((string)$description_post['slug'], (int)$image['group_post_id']);
+        }
+    }
+}
 
 // ─── Increment view count (skip for owner and admins) ─────────────────────────
 if (!$is_owner && !$is_admin_usr) {
@@ -187,9 +252,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     try {
         $pdo->beginTransaction();
 
-        // Soft-delete image
-        $pdo->prepare("UPDATE user_images SET deleted_at = NOW() WHERE id = ?")
-            ->execute([$image_id]);
+        if ($gallery_parent_id) {
+            $parent_column = $gallery_is_group ? 'group_post_id' : 'post_id';
+            $pdo->prepare("UPDATE user_images SET deleted_at = NOW() WHERE $parent_column = ? AND user_id = ? AND deleted_at IS NULL")
+                ->execute([$gallery_parent_id, $image['user_id']]);
+        } else {
+            $pdo->prepare("UPDATE user_images SET deleted_at = NOW() WHERE id = ?")
+                ->execute([$image_id]);
+        }
 
         // Soft-delete the associated post if exists
         if (!empty($image['post_id'])) {
@@ -231,8 +301,8 @@ if (!empty($image['post_id'])) {
     $gs->execute([$image['group_post_id']]);
     $gslug = $gs->fetchColumn();
     if ($gslug) {
-        $back_href  = BASE_PATH . '/g/' . rawurlencode($gslug);
-        $back_label = '← Gruba Dön';
+        $back_href  = group_post_url($gslug, (int)$image['group_post_id']);
+        $back_label = '← Gönderiye Dön';
     }
 }
 
@@ -248,7 +318,7 @@ $pub_date = $image['publish_date']
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fotoğraf — <?= htmlspecialchars(SITE_NAME) ?></title>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/main.css">
-    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/photos.css">
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/photos.css?v=<?= filemtime(__DIR__ . '/assets/css/photos.css') ?>">
 </head>
 <body>
 
@@ -267,7 +337,9 @@ $pub_date = $image['publish_date']
                     <input type="hidden" name="action" value="delete_photo">
                     <label class="photo-delete-confirm">
                         <input type="checkbox" name="confirm_delete" value="1" required>
-                        Fotoğrafı ve ilişkili gönderiyi silmeyi onaylıyorum
+                        <?= count($gallery_photo_ids) > 1
+                            ? 'Tüm fotoğrafları ve ilişkili gönderiyi silmeyi onaylıyorum'
+                            : 'Fotoğrafı ve ilişkili gönderiyi silmeyi onaylıyorum' ?>
                     </label>
                     <button type="submit" class="btn-danger-small">🗑 Sil</button>
                 </form>
@@ -280,14 +352,35 @@ $pub_date = $image['publish_date']
                  class="photo-view-img">
         </div>
 
+        <?php if ($gallery_index !== false && count($gallery_photo_ids) > 1): ?>
+            <nav class="photo-gallery-navigation" aria-label="Gönderi fotoğrafları">
+                <?php if (isset($gallery_photo_ids[$gallery_index - 1])): ?>
+                    <a href="<?= BASE_PATH ?>/foto/<?= $gallery_photo_ids[$gallery_index - 1] ?>" rel="prev">← Önceki</a>
+                <?php endif; ?>
+                <span><?= $gallery_index + 1 ?> / <?= count($gallery_photo_ids) ?></span>
+                <?php if (isset($gallery_photo_ids[$gallery_index + 1])): ?>
+                    <a href="<?= BASE_PATH ?>/foto/<?= $gallery_photo_ids[$gallery_index + 1] ?>" rel="next">Sonraki →</a>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
+
         <div class="photo-view-actions">
             <!-- Download triggers the exiftool handler -->
-            <a href="<?= BASE_PATH ?>/photo_view.php?id=<?= $image_id ?>&amp;download=1" class="btn-download">⬇ Fotoğrafı İndir</a>
+            <a href="<?= BASE_PATH ?>/photo_view.php?id=<?= $image_id ?>&amp;download=1" class="btn-download">⬇ Tam Boy Fotoğrafı İndir</a>
             <span class="photo-view-count">👁 <?= number_format((int)($image['view_count'] ?? 0)) ?> görüntülenme</span>
         </div>
 
         <div class="photo-meta-card">
             <h2 class="photo-meta-title">Görsel</h2>
+            <?php if ($photo_description !== ''): ?>
+                <section class="photo-description-section">
+                    <h3 class="photo-meta-label">Açıklama</h3>
+                    <div class="photo-description"><?= render_rich_text($photo_description, content_mention_resolution($gallery_is_group ? 'group_post' : 'post', $gallery_parent_id, $photo_description)) ?></div>
+                    <?php if ($photo_description_edit_url !== ''): ?>
+                        <a class="photo-description-edit" href="<?= htmlspecialchars($photo_description_edit_url, ENT_QUOTES, 'UTF-8') ?>">Açıklamayı düzenle</a>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
             <table class="photo-meta-table">
                 <tr>
                     <th>Yayın Tarihi</th>

@@ -1,5 +1,6 @@
 <?php
 
+$extra_stylesheets = ['notifications.css'];
 require_once __DIR__ . '/includes/header.php';
 
 $user_id = get_current_user_id();
@@ -272,50 +273,52 @@ try {
     error_log("Error getting notification type counts: " . $e->getMessage());
 }
 
+$notification_icons_version = filemtime(__DIR__ . '/assets/icons/notification-tabs.svg');
+
 ?>
 
 <div class="main-container">
     <!-- Left Sidebar -->
     <aside class="sidebar sidebar-left">
-        <div class="sidebar-widget">
+        <div class="sidebar-widget notification-sidebar-widget">
             <h3 class="sidebar-widget-title">Bildirimler</h3>
             <a href="<?= BASE_PATH ?>/index.php" class="btn-block primary">← Geri Dön</a>
-            <form method="POST" class="form-no-margin">
+            <form method="POST" class="notification-mark-all-form">
                 <input type="hidden" name="action" value="mark_all_read">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES) ?>">
-                <button type="submit" class="btn-block">Tümünü Okundu İşaretle</button>
+                <button type="submit" class="btn-block notification-mark-all" title="Tüm bildirimleri okundu olarak işaretle">Tümü Okundu</button>
             </form>
 
         </div>
     </aside>
 
     <!-- Main Content -->
-    <main class="content-area">
+    <main id="site-content" class="content-area" tabindex="-1">
         <div class="card-box padded">
             <!-- Filter Tabs -->
-            <div class="tab-links" role="tablist" aria-label="Bildirim Sekmeleri">
+            <nav class="tab-links" aria-label="Bildirim filtreleri">
                 <?php
 // helper to build notification URL is defined in includes/functions.php
 ?>
-<a href="<?= notification_url('all') ?>" class="tab-link <?= $filter === 'all' ? 'active' : '' ?>">
-                    <span class="tab-icon">📬</span><span class="tab-label"> Tümü</span><?php if ($all_unread_count > 0): ?><span class="tab-count"><?= $all_unread_count ?></span><?php endif; ?>
+<a href="<?= notification_url('all') ?>" class="tab-link <?= $filter === 'all' ? 'active' : '' ?>" aria-label="Tümü"<?= $filter === 'all' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#all"></use></svg><span class="tab-label"> Tümü</span><?php if ($all_unread_count > 0): ?><span class="tab-count"><?= $all_unread_count ?></span><?php endif; ?>
                 </a>
-                <a href="<?= notification_url('mention') ?>" class="tab-link <?= $filter === 'mention' ? 'active' : '' ?>">
-                    <span class="tab-icon">👤</span><span class="tab-label"> @Bahsedildi</span><?php if ($mention_count > 0): ?><span class="tab-count"><?= $mention_count ?></span><?php endif; ?>
+                <a href="<?= notification_url('mention') ?>" class="tab-link <?= $filter === 'mention' ? 'active' : '' ?>" aria-label="@Bahsedildi"<?= $filter === 'mention' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#mention"></use></svg><span class="tab-label"> @Bahsedildi</span><?php if ($mention_count > 0): ?><span class="tab-count"><?= $mention_count ?></span><?php endif; ?>
                 </a>
-                <a href="<?= notification_url('comment') ?>" class="tab-link <?= $filter === 'comment' ? 'active' : '' ?>">
-                    <span class="tab-icon">💬</span><span class="tab-label"> Yorumlar</span><?php if ($comment_count > 0): ?><span class="tab-count"><?= $comment_count ?></span><?php endif; ?>
+                <a href="<?= notification_url('comment') ?>" class="tab-link <?= $filter === 'comment' ? 'active' : '' ?>" aria-label="Yorumlar"<?= $filter === 'comment' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#comment"></use></svg><span class="tab-label"> Yorumlar</span><?php if ($comment_count > 0): ?><span class="tab-count"><?= $comment_count ?></span><?php endif; ?>
                 </a>
-                <a href="<?= notification_url('like') ?>" class="tab-link <?= $filter === 'like' ? 'active' : '' ?>">
-                    <span class="tab-icon">❤️</span><span class="tab-label"> Beğeniler</span><?php if ($like_count > 0): ?><span class="tab-count"><?= $like_count ?></span><?php endif; ?>
+                <a href="<?= notification_url('like') ?>" class="tab-link <?= $filter === 'like' ? 'active' : '' ?>" aria-label="Beğeniler"<?= $filter === 'like' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#like"></use></svg><span class="tab-label"> Beğeniler</span><?php if ($like_count > 0): ?><span class="tab-count"><?= $like_count ?></span><?php endif; ?>
                 </a>
-                <a href="<?= notification_url('group') ?>" class="tab-link <?= $filter === 'group' ? 'active' : '' ?>">
-                    <span class="tab-icon">👥</span><span class="tab-label"> Gruplar</span><?php if ($group_count > 0): ?><span class="tab-count"><?= $group_count ?></span><?php endif; ?>
+                <a href="<?= notification_url('group') ?>" class="tab-link <?= $filter === 'group' ? 'active' : '' ?>" aria-label="Gruplar"<?= $filter === 'group' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#group"></use></svg><span class="tab-label"> Gruplar</span><?php if ($group_count > 0): ?><span class="tab-count"><?= $group_count ?></span><?php endif; ?>
                 </a>
-                <a href="<?= notification_url('follow') ?>" class="tab-link <?= $filter === 'follow' ? 'active' : '' ?>">
-                    <span class="tab-icon">➕</span><span class="tab-label"> Takipler</span><?php if ($follow_count > 0): ?><span class="tab-count"><?= $follow_count ?></span><?php endif; ?>
+                <a href="<?= notification_url('follow') ?>" class="tab-link <?= $filter === 'follow' ? 'active' : '' ?>" aria-label="Takipler"<?= $filter === 'follow' ? ' aria-current="page"' : '' ?>>
+                    <svg class="tab-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#follow"></use></svg><span class="tab-label"> Takipler</span><?php if ($follow_count > 0): ?><span class="tab-count"><?= $follow_count ?></span><?php endif; ?>
                 </a>
-            </div>
+            </nav>
         </div>
 
         <!-- Notifications List -->
@@ -334,6 +337,8 @@ try {
                     $post_link = '#';
                     $icon = ''; // No default dot icon — show only when type provides one
                     $message = '';
+                    $is_quote = false;
+                    $action_button_label = null;
                     
                     try {
                         $pdo = db_connect();
@@ -355,7 +360,17 @@ try {
                             $pdo = db_connect();
 
                             // If this is an event-reply notification, show event preview/link
-                            if ($notification['type'] === 'reply') {
+                            if ($notification['type'] === 'reply' && !empty($notification['target_url'])) {
+                                $stmt = $pdo->prepare("SELECT content FROM posts WHERE id = ? LIMIT 1");
+                                $stmt->execute([$notification['post_id']]);
+                                $reply = $stmt->fetch(PDO::FETCH_ASSOC);
+                                if ($reply) {
+                                    $raw = preg_replace('/\s+/u', ' ', trim($reply['content']));
+                                    $short = mb_strlen($raw) > 120 ? mb_substr($raw, 0, 117) . '...' : $raw;
+                                    $post_content = htmlspecialchars($short, ENT_QUOTES, 'UTF-8');
+                                }
+                                $post_link = $notification['target_url'];
+                            } elseif ($notification['type'] === 'reply') {
                                 $stmt = $pdo->prepare("SELECT id, title, description FROM events WHERE id = ? LIMIT 1");
                                 $stmt->execute([$notification['post_id']]);
                                 $evt = $stmt->fetch();
@@ -367,6 +382,18 @@ try {
                                     $post_link = event_view_url(intval($evt['id']), $evt['title'] ?? '');
                                 }
 
+                            } elseif ($notification['type'] === 'reshare') {
+                                $stmt = $pdo->prepare("SELECT id, content, reshare_of, reshare_source_type FROM posts WHERE id = ? AND deleted_at IS NULL LIMIT 1");
+                                $stmt->execute([$notification['post_id']]);
+                                $shared_post = $stmt->fetch(PDO::FETCH_ASSOC);
+                                if ($shared_post) {
+                                    $is_quote = trim((string)$shared_post['content']) !== ''
+                                        && (!empty($shared_post['reshare_of']) || !empty($shared_post['reshare_source_type']));
+                                    $raw = preg_replace('/\s+/u', ' ', trim((string)$shared_post['content']));
+                                    $short = mb_strlen($raw) > 120 ? mb_substr($raw, 0, 117) . '...' : $raw;
+                                    $post_content = htmlspecialchars($short, ENT_QUOTES, 'UTF-8');
+                                    $post_link = $notification['target_url'] ?: post_url($shared_post['id']);
+                                }
                             } elseif ($notification['type'] === 'system') {
                                 // System notifications may refer to group posts via post_id
                                 $stmt = $pdo->prepare("SELECT gp.id, gp.content, gt.slug FROM group_posts gp JOIN groups_table gt ON gt.id = gp.group_id WHERE gp.id = ? LIMIT 1");
@@ -416,32 +443,41 @@ try {
                     
                     if ($notification['type'] === 'mention') {
                         $message = "seni gönderide bahsetti";
-                        $icon = '@';
+                        $icon = 'mention';
                     } elseif ($notification['type'] === 'account_approved') {
                         // Localized account approved message
                         $message = t('notification_account_approved');
-                        $icon = '✓';
+                        $icon = 'approved';
                     } elseif ($notification['type'] === 'comment' || $notification['type'] === 'reply') {
-                        $message = "gönderine yorum yaptı";
-                        $icon = '✓';
+                        $message = $notification['type'] === 'reply' && !empty($notification['target_url'])
+                            ? t('notification_thread_reply') : "gönderine yorum yaptı";
+                        $icon = 'comment';
                     } elseif ($notification['type'] === 'like') {
                         $message = "gönderini beğendi";
-                        $icon = '♡';
+                        $icon = 'like';
+                    } elseif ($notification['type'] === 'reshare') {
+                        $message = t($is_quote ? 'notification_quote' : 'notification_reshare');
+                        $icon = $is_quote ? 'quote' : 'repost';
                     } elseif ($notification['type'] === 'group') {
                         $message = "grup gönderisine yanıt verdi";
-                        $icon = '⊕';
+                        $icon = 'group';
                     } elseif ($notification['type'] === 'follow') {
                         $message = "seni takip etmeye başladı";
-                        $icon = '➕';
+                        $icon = 'follow';
                     } elseif ($notification['type'] === 'system') {
                         $message = htmlspecialchars(html_entity_decode(trim($notification['text'] ?? ''), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
-                        $icon = '⚙';
+                        $icon = 'system';
                         if (!empty($notification['target_url']) && stripos($message, 'davet') !== false) {
                             $action_button_label = 'Daveti Kabul Et';
                         }
                     } else {
                         $message = "sana bildirim gönderdi";
-                        $icon = '';
+                        $icon = match ($notification['type']) {
+                            'report' => 'report',
+                            'suspended' => 'suspended',
+                            'unsuspended' => 'approved',
+                            default => 'system',
+                        };
                     }
                     
                     if (empty($message)) {
@@ -455,7 +491,9 @@ try {
                             <!-- Header: Icon + Username/Timestamp -->
                             <div class="notification-row">
                                 <?php if ($icon): ?>
-                                <div class="notification-icon"><?= $icon ?></div>
+                                <div class="notification-icon" aria-hidden="true">
+                                    <svg focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/notification-tabs.svg?v=<?= $notification_icons_version ?>#<?= $icon ?>"></use></svg>
+                                </div>
                                 <?php endif; ?>
                                 
                                 <div class="notification-body">
@@ -487,6 +525,10 @@ try {
                             <div class="notification-actions">
                                 <button type="submit" class="btn-mark-read">Okundu olarak İşaretle</button>
                             </div>
+                            <?php else: ?>
+                            <div class="notification-actions">
+                                <button type="submit" class="btn-mark-read">Bildirimi Aç</button>
+                            </div>
                             <?php endif; ?>
                             <!-- Invisible full-card submit — makes entire card clickable -->
                             <button type="submit" class="card-click-overlay" aria-hidden="true" tabindex="-1"></button>
@@ -506,7 +548,7 @@ try {
                     <strong class="muted-strong">Sekmeler:</strong> Bildirimlerinizi türe göre filtreleyin.
                 </div>
                 <div>
-                    <strong class="muted-strong">YENİ Etiketi:</strong> Okunmamış bildirimler sarı "YENİ" etiketiyle gösterilir.
+                    <strong class="muted-strong">YENİ Etiketi:</strong> Okunmamış bildirimler "YENİ" etiketiyle gösterilir.
                 </div>
                 <div>
                     <strong class="muted-strong">Tümünü Okundu:</strong> Sol menüden "Tümünü Okundu İşaretle" butonunu kullanın.

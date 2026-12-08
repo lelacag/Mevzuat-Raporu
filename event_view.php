@@ -3,10 +3,32 @@
 error_reporting(E_ALL);
 ini_set('display_errors','1');
 
+$extra_stylesheets = ['events.css', 'event-view.css'];
 require_once __DIR__ . '/includes/header.php';
 
 $current_user_id = get_current_user_id();
 $csrf_token = generate_csrf_token();
+
+if (!is_admin() && !is_user_premium($current_user_id)) {
+    ?>
+    <div class="main-container single-column page-events">
+        <main class="content-area form-centered">
+            <div class="events-container">
+                <header class="events-header">
+                    <h1 class="section-title">📅 Etkinlikler</h1>
+                </header>
+                <div class="premium-prompt">
+                    <h2>⭐ Premium Özellik</h2>
+                    <p>Etkinlikleri görmek için premium üye olmalısınız!</p>
+                    <a href="<?= premium_url() ?>">Premium'a Geçin</a>
+                </div>
+            </div>
+        </main>
+    </div>
+    <?php
+    require_once __DIR__ . '/includes/footer.php';
+    exit;
+}
 
 // id required
 if (empty($_GET['id'])) {
@@ -17,7 +39,7 @@ $eid = intval($_GET['id']);
 
 try {
     $db = db_connect();
-    $stmt = $db->prepare("SELECT e.*, u.username AS creator_username, COALESCE(u.event_code, '') AS creator_event_code FROM events e LEFT JOIN users u ON e.created_by = u.id WHERE e.id = ? LIMIT 1");
+    $stmt = $db->prepare("SELECT e.*, u.username AS creator_username, u.profile_image AS creator_profile_image, COALESCE(u.event_code, '') AS creator_event_code FROM events e LEFT JOIN users u ON e.created_by = u.id WHERE e.id = ? LIMIT 1");
     $stmt->execute([$eid]);
     $detail = $stmt->fetch(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
@@ -66,7 +88,7 @@ try {
 $comments = [];
 $comments_count = 0;
 try {
-    $cStmt = $db->prepare("SELECT c.*, u.username
+    $cStmt = $db->prepare("SELECT c.*, u.username, u.profile_image
         FROM events_comments c
         LEFT JOIN users u ON c.user_id = u.id
         WHERE c.event_id = ?
@@ -135,37 +157,13 @@ function ev_gallery_url(array $row): string {
     return BASE_PATH . '/event_img.php?event=' . intval($row['event_id']) . '&type=images&file=' . urlencode($row['filename']);
 }
 
-// include page-specific css
-$view_css_path = __DIR__ . '/assets/css/event-view.css';
-$view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
+require_once __DIR__ . '/modules/event_likes.php';
+$event_card_stats = get_event_card_stats([$eid], (int)$current_user_id);
 ?>
-<link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/event-view.css?v=<?= $view_ver ?>">
-
 <div class="main-container single-column page-event-view">
     <main class="content-area form-centered">
-        <article class="event-card detail">
-
-            <?php $cover_url = ev_cover_url($detail); if ($cover_url !== ''): ?>
-            <div class="event-cover-hero">
-                <img src="<?= htmlspecialchars($cover_url) ?>" alt="<?= htmlspecialchars($detail['title']) ?>">
-            </div>
-            <?php endif; ?>
-
-            <div class="event-header">
-                <h1 class="event-title"><?= htmlspecialchars($detail['title']) ?></h1>
-                <div class="event-date">📅 <?= date('d.m.Y H:i', strtotime($detail['event_date'])) ?></div>
-            </div>
-
-            <div class="event-meta">
-                <?php if (!empty($detail['location'])): ?><span>📍 <?= htmlspecialchars($detail['location']) ?></span><?php endif; ?>
-                <?php if (!empty($detail['max_attendees'])): ?><span>👥 Maks. <?= intval($detail['max_attendees']) ?> katılımcı</span><?php endif; ?>
-                <span>Oluşturan: @<?= htmlspecialchars($detail['creator_username']) ?></span>
-                <?php if (!empty($detail['creator_event_code']) && ($current_user_id === (int)$detail['created_by'] || is_admin())): ?>
-                    <span>· <strong>Kod:</strong> <code><?= htmlspecialchars($detail['creator_event_code']) ?></code></span>
-                <?php endif; ?>
-            </div>
-
-            <div class="event-description"><?= nl2br(linkify_text($detail['description'])) ?></div>
+        <div class="event-detail">
+            <?php $event = $detail; $event_detail = true; require __DIR__ . '/templates/event-card.php'; ?>
 
             <?php if (!empty($gallery_images)): ?>
             <section class="event-gallery">
@@ -179,26 +177,10 @@ $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
             </section>
             <?php endif; ?>
 
-            <div class="event-actions">
-                <?php if ($current_user_id): ?>
-                    <form method="POST" action="<?= BASE_PATH ?>/api/event_attend.php" class="inline-form">
-                        <input type="hidden" name="event_id" value="<?= $detail['id'] ?>">
-                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
-                        <input type="hidden" name="referer" value="<?= htmlspecialchars(event_view_url($detail['id'], $detail['title'])) ?>">
-                        <button type="submit" class="btn <?= $user_attending ? 'btn-cancel' : 'btn-approve' ?>"><?= $user_attending ? 'Katılmaktan Vazgeç' : 'Katılacağım' ?></button>
-                    </form>
-                    <a class="btn-attendees" href="<?= BASE_PATH ?>/event_attendees.php?id=<?= $detail['id'] ?>">Katılanlar (<?= $attendees_count ?>)</a>
-                <?php else: ?>
-                    <a href="<?= BASE_PATH ?>/giris" class="btn btn-approve">Giriş yap ve katıl</a>
-                <?php endif; ?>
-
-                <!-- attendee-count removed (buttonized CTA moved next to attendance) -->
-            </div>
-
             <?php if (!empty($updates)): ?>
                 <section class="event-updates">
                     <?php foreach ($updates as $upd): ?>
-                        <div class="postcard update-card">
+                        <div class="postcard update-card" id="update-<?= (int)$upd['id'] ?>">
                             <?php if (!empty($upd['image_path'])): ?>
                                 <div class="postcard-image"><a href="#update-<?= (int)$upd['id'] ?>"><img src="<?= htmlspecialchars($upd['image_path']) ?>" alt=""></a></div>
                             <?php endif; ?>
@@ -210,25 +192,31 @@ $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
                                 <?php if (!empty($upd['content'])): ?>
                                     <div class="postcard-content"><?= nl2br(htmlspecialchars($upd['content'])) ?></div>
                                 <?php endif; ?>
+                                <div class="comment-actions comment-icon-actions">
+                                    <?php $reshare_type = 'event_update'; $reshare_id = (int)$upd['id']; require __DIR__ . '/templates/reshare-source-actions.php'; ?>
+                                </div>
                             </div>
                         </div>
                     <?php endforeach; ?>
                 </section>
             <?php endif; ?>
 
-            <section class="comments-section">
+            <section id="comments" class="comments-section">
                 <h3>Yorumlar (<?= $comments_count ?>)</h3>
                 <?php if ($current_user_id): ?>
-                    <form method="POST" action="<?= BASE_PATH ?>/api/event_comment.php" class="comment-form" enctype="multipart/form-data">
+                    <form method="POST" action="<?= BASE_PATH ?>/api/event_comment.php" class="comment-form event-comment-composer" enctype="multipart/form-data">
                         <input type="hidden" name="event_id" value="<?= $detail['id'] ?>">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                         <input type="hidden" name="referer" value="<?= htmlspecialchars(event_view_url($detail['id'], $detail['title'])) ?>#comments">
-                        <div class="form-group"><textarea name="content" rows="3" required placeholder="Etkinlik hakkında bir yorum yazın..."></textarea></div>
-                        <div class="comment-photo-upload">
-                            <label class="comment-photo-label" for="cimg-<?= $detail['id'] ?>">📷 Fotoğraf ekle <span class="comment-photo-hint">(opsiyonel · maks. 5MB · JPEG/PNG/GIF/WebP)</span></label>
-                            <input class="comment-photo-input" type="file" id="cimg-<?= $detail['id'] ?>" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
+                        <div class="form-group">
+                            <label class="sr-only" for="event-comment-content">Yorumunuz</label>
+                            <textarea id="event-comment-content" name="content" rows="3" required placeholder="Yorum yaz..."></textarea>
                         </div>
-                        <div class="form-actions"><button class="btn btn-approve" type="submit">Yorumu gönder</button></div>
+                        <div class="form-actions"><button class="event-comment-submit" type="submit">Yorumu gönder</button></div>
+                        <div class="comment-photo-upload">
+                            <label class="comment-photo-label" for="cimg-<?= $detail['id'] ?>"><svg class="composer-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#photo"></use></svg> Fotoğraf ekle <span id="event-comment-photo-hint" class="comment-photo-hint">(opsiyonel · maks. 5 MB · JPEG/PNG/GIF/WebP)</span></label>
+                            <input class="comment-photo-input" type="file" id="cimg-<?= $detail['id'] ?>" name="image" accept="image/jpeg,image/png,image/gif,image/webp" aria-describedby="event-comment-photo-hint">
+                        </div>
                     </form>
 
 
@@ -237,7 +225,7 @@ $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
                     <div class="form-actions"><a class="btn btn-approve" href="<?= BASE_PATH ?>/giris">Giriş yap ve yorum yap</a></div>
                 <?php endif; ?>
 
-                <div id="comments" class="comments-list">
+                <div class="comments-list">
                     <?php if (!empty($comments)): foreach ($comments as $cm): $cm = (array)$cm; require __DIR__ . '/templates/event-comment-card.php'; endforeach; else: ?>
                         <div class="empty-state">Henüz yorum yok.</div>
                     <?php endif; ?>
@@ -247,7 +235,7 @@ $view_ver = file_exists($view_css_path) ? filemtime($view_css_path) : time();
             <!-- attendees-cta removed — CTA moved into actions area -->
 
             <div class="back-link"><a href="<?= events_url() ?>">← Tüm etkinliklere dön</a></div>
-        </article>
+        </div>
     </main>
 </div>
 

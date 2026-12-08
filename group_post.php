@@ -60,15 +60,40 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_P
         // Censor bad words
         $censored = censor_bad_words($content);
         $filtered_content = $censored['clean'];
-        
-        $stmt = query("INSERT INTO group_post_comments (post_id, user_id, parent_id, content) VALUES (?, ?, ?, ?)", 
-                      [$post_id, $user_id, $parent_id, $filtered_content]);
-
-        // Fetch the newly-inserted comment id and use it for redirect/anchor
+        $mentions = mention_resolution_enabled() ? confirm_mention_request($filtered_content) : null;
+        $pdo = db_connect();
         try {
-            $newCommentId = (int)db_connect()->lastInsertId();
-        } catch (Exception $e) {
-            $newCommentId = 0;
+            if ($mentions !== null) {
+                $pdo->beginTransaction();
+            }
+            query("INSERT INTO group_post_comments (post_id, user_id, parent_id, content) VALUES (?, ?, ?, ?)",
+                [$post_id, $user_id, $parent_id, $filtered_content]);
+            $newCommentId = (int)$pdo->lastInsertId();
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, 'group_comment', $newCommentId, $filtered_content, $mentions);
+                if (!empty($post['scheduled_at']) && schedule_post_utc_timestamp($post['scheduled_at']) > time()) {
+                    queue_mention_delivery($pdo, 'group_comment', $newCommentId);
+                }
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('group_post comment: ' . $e->getMessage());
+            $_SESSION['flash_error'] = 'Yorum eklenemedi';
+            header('Location: ' . BASE_PATH . '/group_post.php?id=' . $post_id);
+            exit;
+        }
+        if ($mentions !== null && (empty($post['scheduled_at']) || schedule_post_utc_timestamp($post['scheduled_at']) <= time())) {
+            try {
+                notify_confirmed_mentions($mentions, $user_id, 'group',
+                    group_post_url($slug, (int)$post_id) . '#comment-' . $newCommentId,
+                    $post['group_id'], !empty($post['is_private']));
+            } catch (Throwable $e) {
+                error_log('group_post mention notification: ' . $e->getMessage());
+                $_SESSION['flash_error'] = 'Bahsetme bildirimi gönderilemedi.';
+            }
         }
 
         // Notifications: comment on group post, and reply to comment
@@ -189,7 +214,6 @@ if ($gp_compare !== null) {
                 <div class="compare-actions" style="margin-bottom:12px">
                     <a href="<?= htmlspecialchars($gp_base_url . '/karsilastirma/history') ?>">Geçmiş</a>
                 </div>
-                <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/diff.css">
                 <style nonce="<?= $csp_nonce ?>">
                 .diff-columns{display:flex;gap:18px}
                 .diff-col{flex:1}
@@ -254,7 +278,6 @@ $total_comments = count_group_comments($post_id);
         <?php endif; ?>
 
         <!-- Main Post -->
-        <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/post-card.css?v=1">
         <article class="post-card post-card-legacy">
             <div class="post-card-header">
                 <div class="post-card-meta">
@@ -289,7 +312,7 @@ $total_comments = count_group_comments($post_id);
                         ?>
                             <span class="custom-badge custom-badge-<?= $cls ?>"><?= htmlspecialchars($pb['badge_text']) ?></span>
                         <?php endif; ?>
-                        <?php if (!empty($post['is_premium']) || !empty($poster['is_premium']) || (function_exists('is_user_premium') && is_user_premium($post['user_id'] ?? 0))): ?>
+                        <?php if (function_exists('is_user_premium') && is_user_premium($post['user_id'] ?? 0)): ?>
                             <span class="premium-star">⭐</span>
                         <?php endif; ?>
                     </div>
@@ -316,8 +339,16 @@ $total_comments = count_group_comments($post_id);
             </div>
 
             <div class="post-card-content">
-                <?= render_rich_text($post['content']) ?>
+                <?= render_rich_text($post['content'], content_mention_resolution('group_post', $post['id'], $post['content'])) ?>
             </div>
+
+            <?php if (!empty($post['image_id'])): ?>
+                <?php
+                require_once __DIR__ . '/includes/photo_gallery.php';
+                $gallery_photo_ids = get_post_gallery_photos(db_connect(), (int)$post['id'], (int)$post['user_id'], true);
+                if ($gallery_photo_ids) require __DIR__ . '/templates/post-photo-gallery.php';
+                ?>
+            <?php endif; ?>
 
             <?php $post_poll = get_poll_for_group_post($post['id']); if (!empty($post_poll)): ?>
                 <?php $poll = $post_poll; require __DIR__ . '/templates/poll-block.php'; ?>
@@ -346,17 +377,24 @@ $total_comments = count_group_comments($post_id);
                         <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
                         <input type="hidden" name="post_id" value="<?= $post['id'] ?>">
                         <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
-                        <button type="submit" class="post-action like-btn <?= $user_liked ? 'liked' : '' ?>">
-                            <?= $user_liked ? '♥' : '♡' ?> <?= $like_count ?> Beğen
+                        <button type="submit" class="post-action like-btn <?= $user_liked ? 'liked' : '' ?>" title="Beğen: <?= (int)$like_count ?>" aria-label="Beğen: <?= (int)$like_count ?>" aria-pressed="<?= $user_liked ? 'true' : 'false' ?>">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#heart"></use></svg>
+                            <span class="post-action-count"><?= (int)$like_count ?></span>
                         </button>
                     </form>
-                    <span class="post-action">💬 <?= count($comments) ?> Yorum</span>
+                    <span class="post-action" title="Yorum: <?= count($comments) ?>" aria-label="Yorum: <?= count($comments) ?>">
+                        <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#comment"></use></svg>
+                        <span class="post-action-count"><?= count($comments) ?></span>
+                    </span>
+                    <?php if (empty($post['deleted_at']) && (empty($post['scheduled_at']) || strtotime($post['scheduled_at'] . ' UTC') <= time())): ?>
+                        <?php $reshare_type = 'group_post'; $reshare_id = (int)$post['id']; require __DIR__ . '/templates/reshare-source-actions.php'; ?>
+                    <?php endif; ?>
                     <?php if ($user_id == $post['user_id']): ?>
-                        <a href="<?= htmlspecialchars(BASE_PATH . '/g/' . urlencode($slug) . '/post/' . (int)$post['id'] . '/edit') ?>" class="post-action edit-btn">
-                            ✏️ Düzenle
+                        <a href="<?= htmlspecialchars(BASE_PATH . '/g/' . urlencode($slug) . '/post/' . (int)$post['id'] . '/edit') ?>" class="post-action edit-btn" title="Düzenle" aria-label="Düzenle">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#edit"></use></svg>
                         </a>
-                        <a href="<?= htmlspecialchars(BASE_PATH . '/g/' . urlencode($slug) . '/post/' . (int)$post['id'] . '/sil') ?>" class="post-action delete-btn">
-                            🗑️ Sil
+                        <a href="<?= htmlspecialchars(BASE_PATH . '/g/' . urlencode($slug) . '/post/' . (int)$post['id'] . '/sil') ?>" class="post-action delete-btn" title="Sil" aria-label="Sil">
+                            <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#delete"></use></svg>
                         </a>
                     <?php else: ?>
                         <form method="POST" action="<?= BASE_PATH ?>/api/report.php" class="action-form">
@@ -365,17 +403,30 @@ $total_comments = count_group_comments($post_id);
                             <input type="hidden" name="target_id" value="<?= $post['id'] ?>">
                             <input type="hidden" name="reason" value="spam">
                             <input type="hidden" name="referer" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
-                            <button type="submit" class="post-action report-btn">
-                                ⚠️ Bildir
+                            <button type="submit" class="post-action report-btn" title="Bildir" aria-label="Bildir">
+                                <svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#report"></use></svg>
                             </button>
                         </form>
                     <?php endif; ?>
                 <?php else: ?>
-                    <a href="<?= BASE_PATH ?>/giris" class="post-action">♡ <?= $like_count ?> Beğen</a>
-                    <span class="post-action">💬 <?= count($comments) ?> Yorum</span>
-                    <a href="<?= BASE_PATH ?>/giris" class="post-action">⚠️ Bildir</a>
+                    <a href="<?= BASE_PATH ?>/giris" class="post-action" title="Beğen: <?= (int)$like_count ?>" aria-label="Beğen: <?= (int)$like_count ?>"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#heart"></use></svg> <span class="post-action-count"><?= (int)$like_count ?></span></a>
+                    <span class="post-action" title="Yorum: <?= count($comments) ?>" aria-label="Yorum: <?= count($comments) ?>"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#comment"></use></svg> <span class="post-action-count"><?= count($comments) ?></span></span>
+                    <?php if (empty($post['deleted_at']) && (empty($post['scheduled_at']) || strtotime($post['scheduled_at'] . ' UTC') <= time())): ?>
+                        <?php $reshare_type = 'group_post'; $reshare_id = (int)$post['id']; require __DIR__ . '/templates/reshare-source-actions.php'; ?>
+                    <?php endif; ?>
+                    <a href="<?= BASE_PATH ?>/giris" class="post-action" title="Bildir" aria-label="Bildir"><svg class="post-action-icon" aria-hidden="true"><use href="<?= BASE_PATH ?>/assets/icons/post-actions.svg#report"></use></svg></a>
                 <?php endif; ?>
-                <span class="post-card-icon">#<?= $post['id'] ?></span>
+                <?php if (empty($post['deleted_at'])): ?>
+                    <?php
+                    $share = [
+                        'path' => group_post_url($slug, $post['id']),
+                        'notice' => 'Özel topluluk gönderilerini yalnızca üyeler ve yöneticiler görebilir.',
+                        'embed_path' => embed_share_url('group', $post, $poster ?: null),
+                    ];
+                    require __DIR__ . '/templates/share-menu.php';
+                    unset($share);
+                    ?>
+                <?php endif; ?>
             </div>
         </article>
 

@@ -68,12 +68,6 @@ if ($user_id) {
     $is_member = (bool)$member_check->fetchColumn();
 }
 
-if (!empty($group['is_private']) && !$is_member && !is_admin()) {
-    $_SESSION['flash_error'] = 'Bu grup özel. Üyeleri görmek için katılmanız gerekir.';
-    header('Location: ' . group_url($slug));
-    exit;
-}
-
 // Count total members
 $count_stmt = $pdo->prepare('SELECT COUNT(*) AS c FROM group_members WHERE group_id = ?');
 $count_stmt->execute([$group['id']]);
@@ -81,7 +75,7 @@ $total_members = (int)$count_stmt->fetchColumn();
 
 // Get members ordered by last_activity desc (active first)
 $members_stmt = $pdo->prepare(
-    'SELECT gm.*, u.username, u.role, u.is_online, u.last_activity
+    'SELECT gm.*, u.username, u.profile_image, u.role, u.is_online, u.show_online_indicator, u.last_activity
      FROM group_members gm
      JOIN users u ON gm.user_id = u.id
      WHERE gm.group_id = ?
@@ -101,21 +95,23 @@ $total_pages = (int)ceil($total_members / $per_page);
         <div class="card-box padded">
             <h2>Üyeler • <?= htmlspecialchars($group['name']) ?></h2>
             <p><?= $total_members ?> üye</p>
-            <ul class="sidebar-list-plain" style="margin-bottom:16px;">
+            <div class="member-avatar-grid member-avatar-grid-page" style="margin-bottom:16px;">
                 <?php foreach ($members as $member): ?>
-                    <li>
-                        <a href="<?= profile_url($member['username']) ?>">
+                    <a href="<?= profile_url($member['username']) ?>" class="member-avatar-item"
+                       title="@<?= htmlspecialchars($member['username'], ENT_QUOTES, 'UTF-8') ?>">
+                        <?= render_user_avatar($member, 48, 'user-avatar', false) ?>
+                        <span class="member-avatar-name">
                             <?= htmlspecialchars($member['username']) ?>
-                            <?php if (!empty($member['role']) && $member['role'] === 'admin'): ?>
-                                <span class="badge">yönetici</span>
-                            <?php endif; ?>
-                            <?php if (!empty($member['is_online'])): ?>
-                                <span class="badge badge-success">aktif</span>
-                            <?php endif; ?>
-                        </a>
-                    </li>
+                        </span>
+                        <?php if (!empty($member['role']) && $member['role'] === 'admin'): ?>
+                            <span class="badge">yönetici</span>
+                        <?php endif; ?>
+                        <?php if (!empty($member['is_online']) && !empty($member['show_online_indicator'])): ?>
+                            <span class="badge badge-success">aktif</span>
+                        <?php endif; ?>
+                    </a>
                 <?php endforeach; ?>
-            </ul>
+            </div>
 
             <div class="pagination" style="display:flex; gap:8px; flex-wrap:wrap;">
                 <?php if ($page > 1): ?>

@@ -37,12 +37,15 @@ $router->map('/akis', 'index.php');
 $router->map('/akis/kuyruk', 'index.php');
 $router->map('/landing', 'landing.php');
 $router->map('/landing.php', 'landing.php');
+$router->map('/accessibility.php', 'accessibility.php');
+$router->map('/captcha_audio.php', 'captcha_audio.php');
 $router->map('/giris', 'login.php');
 $router->map('/kayit', 'register.php');
 $router->map('/cikis', 'logout.php');
 $router->map('/topluluklar', 'groups.php');
 $router->map('/etkinlikler', 'events.php');
 $router->map('/ara', 'search.php');
+$router->pattern('#^/ara/kullanici/([^/]+)/(gonderiler|anketler|gunlukler)(?:/sayfa/([1-9][0-9]*))?$#', 'search.php', [1 => 'username', 2 => 'user_content_slug', 3 => 'page']);
 $router->map('/kurallar-sartlar', 'rules.php');
 $router->redirect('/kurallar-sartlar/', '/kurallar-sartlar');
 $router->map('/gizlilik', 'privacy.php');
@@ -58,6 +61,7 @@ $router->redirect('/security.php', '/guvenlik-merkezi');
 $router->map('/premium', 'premium.php');
 $router->map('/davet-et', 'invite.php');
 $router->map('/favoriler', 'favorites.php');
+$router->map('/tas-kagit-makas', 'rock_paper_scissors_test.php');
 $router->map('/turkce-nlp-demo', 'turkce-nlp-demo/index.php');
 $router->map('/turkce-nlp-demo/', 'turkce-nlp-demo/index.php');
 $router->map('/admin/bulk_optin_mail.php', 'admin/announcements.php');
@@ -66,12 +70,14 @@ $router->map('/bulk-optout', 'index.php');
 $router->pattern('#^/bulk-optout/([A-Fa-f0-9]{64})$#', 'index.php', [1 => 'token']);
 $router->map('/sifremi-unuttum', 'forgot_password.php');
 $router->map('/profil/duzenle', 'profile_edit.php');
+$router->pattern('#^/profil/duzenle/tab/(profil|bildirimler|premium|hesap)$#', 'profile_edit.php', [1 => 'settings_tab_slug']);
 $router->map('/dogum-gunu', 'set_birthday.php');
 $router->redirect('/dogumgunu', '/dogum-gunu'); // legacy spelling, redirect to canonical
 $router->map('/profil/sifre-degistir', 'password_change.php');
 $router->map('/sifre', 'password_change.php');
 $router->map('/anket/olustur', 'poll.php');
 $router->map('/tahlil/olustur', 'test_advanced_poll.php');
+$router->map('/gunluk/olustur', 'article_edit.php');
 $router->map('/onerilenler', 'suggestions.php');
 $router->redirect('/suggestions.php', '/onerilenler');
 
@@ -108,6 +114,7 @@ $router->pattern('#^/post/([0-9]+)/karsilastirma/(history|gecmis|latest|son-duze
 $router->pattern('#^/post/([0-9]+)/karsilastirma(?:/(?:latest|son-duzenleme))?$#', 'post.php', [1 => 'id', 2 => 'compare']);
 $router->pattern('#^/([^/]+)/p/([0-9]+)/karsilastirma/(history|gecmis|latest|son-duzenleme|[0-9]+)$#', 'post.php', [1 => 'username', 2 => 'id', 3 => 'compare']);
 $router->pattern('#^/([^/]+)/p/([0-9]+)/karsilastirma(?:/(?:latest|son-duzenleme))?$#', 'post.php', [1 => 'username', 2 => 'id', 3 => 'compare']);
+$router->pattern('#^/post/([0-9]+)/alinti/?$#', 'quote_post.php', [1 => 'id']);
 $router->pattern('#^/post/([0-9]+)/edit$#', 'edit_post.php', [1 => 'id']);
 $router->pattern('#^/duzenle/([0-9]+)/?$#', 'edit_post.php', [1 => 'id']);
 $router->pattern('#^/post/([0-9]+)$#', 'post.php', [1 => 'id']);
@@ -133,17 +140,24 @@ $router->pattern('#^/([^/]+)/p/([0-9]+)/karsilastirma(?:/(?:latest|son-duzenleme
 
 // User-specific post URL: /{username}/p/{id}.
 $router->pattern('#^/([^/]+)/p/([0-9]+)/?$#', 'post.php', [1 => 'username', 2 => 'id']);
-// Events: /etkinlik/{slug}/{id} (view); legacy /event_view.php passes through for PHP redirect
+// Events: /etkinlik/{slug}/{id} (view); /katilimcilar/{slug}/{id} (attendees)
 $router->pattern('#^/etkinlik/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'event_view.php', [1 => 'slug', 2 => 'id']);
 $router->pattern('#^/event_view\.php$#', 'event_view.php', []);
+$router->pattern('#^/katilimcilar/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'event_attendees.php', [1 => 'slug', 2 => 'id']);
+$router->pattern('#^/event_attendees\.php$#', 'event_attendees.php', []);
 
 // Polls: /anket/olustur (create), /anket/duzenle/{id} (edit), /anket/{slug}/{id} (view)
 $router->pattern('#^/anket/duzenle/([0-9]+)/?$#', 'poll.php', [1 => 'edit']);
 $router->pattern('#^/anket/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'poll_view.php', [1 => 'slug', 2 => 'id']);
 
-// Tests/Tahlil: /tahlil/duzenle/{id}, /tahlil/{slug}/{id}
+// Tests/Tahlil: /tahlil/duzenle/{id}, /tahlil/{slug}/{id}, /tahlil/{slug}/{id}/sonuc
 $router->pattern('#^/tahlil/duzenle/([0-9]+)/?$#', 'test_advanced_poll.php', [1 => 'edit']);
+$router->pattern('#^/tahlil/([a-zA-Z0-9_-]+)/([0-9]+)/sonuc/?$#', 'test_result_view.php', [1 => 'slug', 2 => 'id']);
 $router->pattern('#^/tahlil/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'test_view.php', [1 => 'slug', 2 => 'id']);
+
+// Günlük: /gunluk/olustur, /gunluk/duzenle/{id}, /gunluk/{slug}/{id}
+$router->pattern('#^/gunluk/duzenle/([0-9]+)/?$#', 'article_edit.php', [1 => 'edit']);
+$router->pattern('#^/gunluk/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'article_view.php', [1 => 'slug', 2 => 'id']);
 
 // Per-user RSS: /user/{username}/rss.xml or /{username}/rss.xml
 $router->pattern('#^/user/([^/]+)/rss\.xml$#', 'user_rss.php', [1 => 'username']);
@@ -151,6 +165,7 @@ $router->pattern('#^/([^/]+)/rss\.xml$#', 'user_rss.php', [1 => 'username']);
 
 // Photos: /foto/{id} (view), /fotograf-yukle (upload form), /fotograf/{username} (gallery)
 // Must be registered BEFORE the generic /{username}/{id} pattern to avoid conflict.
+$router->pattern('#^/social-images/(social-v[12])/([1-9][0-9]*)\.jpg$#', 'photo_img.php', [1 => 'preview', 2 => 'id']);
 $router->pattern('#^/foto/([0-9]+)/?$#', 'photo_view.php', [1 => 'id']);
 $router->map('/fotograf-yukle', 'photo_upload.php');
 $router->pattern('#^/fotograf/([^/]+)/?$#', 'photos.php', [1 => 'username']);
@@ -172,7 +187,7 @@ $router->fallback(function (string $path, string $basePath) {
     // Reserved directory prefixes — should never match as profile
     $reserved = ['admin', 'api', 'assets', 'includes', 'lang', 'migrations',
                  'docs', 'templates', 'tests', 'QA', 'src', 'modules', 'vendor',
-                 'webhook', 'binder', 'tools', 'logs', 'sitemap_cache', 'tmp'];
+                 'webhook', 'binder', 'tools', 'logs', 'sitemap_cache', 'tmp', 'social-images'];
     $firstSegment = explode('/', ltrim($path, '/'))[0] ?? '';
     if (in_array(strtolower($firstSegment), $reserved, true)) {
         http_response_code(404);

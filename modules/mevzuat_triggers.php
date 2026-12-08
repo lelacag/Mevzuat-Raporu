@@ -15,7 +15,13 @@ function mevzuat_ensure_system_user() {
         $pw_hash = password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT);
         query("INSERT INTO users (username, email, password_hash, role, is_approved, notify_by_email, bio, created_at) VALUES (?, ?, ?, 'member', 1, 0, ?, NOW())",
               ['Sistem', 'no-reply@mevzuatraporu.com', $pw_hash, '@Mevzuat']);
-        return insert_id();
+        $system_id = insert_id();
+        try {
+            update_user_slug($system_id, 'Sistem');
+        } catch (Throwable $e) {
+            error_log('mevzuat_ensure_system_user slug error: ' . $e->getMessage());
+        }
+        return $system_id;
     } catch (Throwable $e) {
         error_log('mevzuat_ensure_system_user error: ' . $e->getMessage());
         return null;

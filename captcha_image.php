@@ -5,8 +5,9 @@ require_once __DIR__ . '/includes/config.php';
 require_once __DIR__ . '/includes/auth.php'; // starts session
 require_once __DIR__ . '/includes/captcha.php'; // load DB helpers
 
-$token = preg_replace('/[^A-Fa-f0-9]/', '', $_GET['token'] ?? '');
-if (!$token) {
+$token = $_GET['token'] ?? null;
+$data = get_active_captcha_data($token);
+if ($data === false) {
     http_response_code(404);
     exit;
 }
@@ -16,19 +17,6 @@ if (!$token) {
 // CAPTCHA usable in environments like the CLI server where extensions
 // can't be added.
 if (!function_exists('imagecreatetruecolor')) {
-    // load captcha data same as below
-    $data = null;
-    if (!empty($_SESSION['captcha_data']) && ($_SESSION['captcha_data']['token'] ?? '') === $token) {
-        $data = $_SESSION['captcha_data'];
-    } else {
-        $loaded = load_captcha_from_store($token);
-        if (!$loaded) {
-            http_response_code(404);
-            exit;
-        }
-        $data = $loaded;
-        $_SESSION['captcha_data'] = $data;
-    }
     $words = $data['words'] ?? [];
     $correct = $data['correct_index'] ?? 0;
 
@@ -44,29 +32,15 @@ if (!function_exists('imagecreatetruecolor')) {
     $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' . $total_width . '" height="140">';
     $y = 75;
     foreach ($words as $i => $w) {
-        $color = $i === $correct ? 'green' : 'black';
-        $svg .= '<text x="' . $x . '" y="' . $y . '" font-family="sans-serif" font-size="24" fill="' . $color . '">' . htmlspecialchars($w) . '</text>';
+        $color = $i === $correct ? '#17612b' : 'black';
+        $underline = $i === $correct ? ' text-decoration="underline"' : '';
+        $svg .= '<text x="' . $x . '" y="' . $y . '" font-family="sans-serif" font-size="24" fill="' . $color . '"' . $underline . '>' . htmlspecialchars($w) . '</text>';
         $x += (strlen($w) * $char_width) + $gap;
     }
     $svg .= '</svg>';
     header('Content-Type: image/svg+xml');
     echo $svg;
     exit;
-}
-
-// Prefer session data when available, otherwise fall back to DB store so cookie-less clients work
-$data = null;
-if (!empty($_SESSION['captcha_data']) && ($_SESSION['captcha_data']['token'] ?? '') === $token) {
-    $data = $_SESSION['captcha_data'];
-} else {
-    $loaded = load_captcha_from_store($token);
-    if (!$loaded) {
-        http_response_code(404);
-        exit;
-    }
-    $data = $loaded;
-    // Optionally store into session for convenience
-    $_SESSION['captcha_data'] = $data;
 }
 
 $words = $data['words'] ?? [];
@@ -78,13 +52,22 @@ $width = 420;
 $height = 140; // more vertical room to accommodate much larger text
 
 // if TTF available we can calculate required width before creating image
+$font_path = null;
+foreach ([__DIR__ . '/assets/fonts/DejaVuSans.ttf', '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] as $candidate) {
+    if (is_readable($candidate)) {
+        $font_path = $candidate;
+        break;
+    }
+}
+$use_ttf = function_exists('imagettftext') && function_exists('imagettfbbox') && $font_path !== null;
+$font_px = 28;
 $calc_width = 0;
 $gap = 24;
 if ($use_ttf) {
     foreach ($words as $w) {
         $bbox = @imagettfbbox($font_px, 0, $font_path, $w);
         if ($bbox !== false) {
-            $calc_width += abs($bbox[2] - $bbox[0]) + $gap;
+            $calc_width += abs($bbox[2] - $bbox[0]) + $gap + 12;
         }
     }
 } else {
@@ -100,7 +83,7 @@ if ($calc_width + 40 > $width) {
 $im = imagecreatetruecolor($width, $height);
 $white = imagecolorallocate($im, 255, 255, 255);
 $black = imagecolorallocate($im, 0, 0, 0);
-$green = imagecolorallocate($im, 32, 160, 64); // distinct green
+$green = imagecolorallocate($im, 23, 97, 43);
 $grey = imagecolorallocate($im, 200, 200, 200);
 
 // Fill background
@@ -116,9 +99,6 @@ for ($i = 0; $i < 6; $i++) {
 }
 
 // Layout words horizontally with spacing
-$font_path = __DIR__ . '/assets/fonts/DejaVuSans.ttf';
-$use_ttf = function_exists('imagettftext') && file_exists($font_path);
-$font_px = 28; // larger TTF pixel size for improved readability
 $x = 20;
 $y_baseline = intval($height / 2) + 20; // adjust baseline for larger height/font
 $gap = 24;
@@ -136,6 +116,10 @@ foreach ($words as $idx => $w) {
             $text_width = abs($bbox[2] - $bbox[0]);
             $y = $y_baseline + rand(-8, 8);
             @imagettftext($im, $font_px, $angle, $x, $y, $color, $font_path, $w);
+            if ($idx === $correct_index) {
+                $bottom = $y + max($bbox[1], $bbox[3], $bbox[5], $bbox[7]) + 3;
+                imagefilledrectangle($im, $x, $bottom, $x + $text_width, $bottom + 2, $green);
+            }
             $x += $text_width + $gap + rand(-6, 6);
         }
     }
@@ -150,6 +134,9 @@ foreach ($words as $idx => $w) {
         // Slight random vertical positioning for built-in font
         $y = rand(10, $height - 25);
         imagestring($im, 5, $x, $y, $text, $color);
+        if ($idx === $correct_index) {
+            imagefilledrectangle($im, $x, $y + imagefontheight(5) + 2, $x + strlen($text) * imagefontwidth(5), $y + imagefontheight(5) + 3, $green);
+        }
         $x += (strlen($text) * 8) + $gap + rand(-2, 4);
     }
 }

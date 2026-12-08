@@ -59,7 +59,7 @@ $csrf_token = generate_csrf_token();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Özel Rozetler - Admin</title>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/main.css">
-    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/admin-badges.css">
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/admin-badges.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-badges.css') ?>">
     <style>
         * {
             margin: 0;
@@ -112,7 +112,7 @@ $csrf_token = generate_csrf_token();
         .empty {
             text-align: center;
             padding: 40px;
-            color: #999;
+            color: #4d4d4d;
         }
     </style>
 </head>
@@ -124,7 +124,7 @@ $csrf_token = generate_csrf_token();
             <div style="margin-bottom:18px;padding:12px;background:#fff;border:1px solid #eee;border-radius:6px;">
                 <div style="font-weight:600;margin-bottom:8px;">Önizleme</div>
                 <?php if (!empty($admin_preview_error)): ?>
-                    <div style="color:#c0392b;font-weight:600;"><?= htmlspecialchars($admin_preview_error) ?></div>
+                    <div style="color:#912022;font-weight:600;"><?= htmlspecialchars($admin_preview_error) ?></div>
                 <?php else: ?>
                     <span class="badge-preview" style="background-color: <?= htmlspecialchars($admin_preview_color) ?>; padding:6px 10px; color:#fff; border-radius:10px; font-weight:700; display:inline-block;"><?= htmlspecialchars($admin_preview_text) ?></span>
                 <?php endif; ?>

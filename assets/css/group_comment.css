@@ -1,0 +1,26 @@
+/* Group-specific comment styles — reuses post_comment base */
+
+/* Slight spacing adjustments for group post context */
+.post-form-container { margin-top: 12px; margin-bottom: 12px; }
+.posts-feed .padded { padding: 8px 0; }
+.group-comment-card { margin-bottom: 10px; }
+
+.group-comment-author-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.group-comment-author-row > .avatar-frame,
+.group-comment-avatar {
+	width: 40px;
+	height: 40px;
+	min-width: 40px;
+	max-width: 40px;
+	min-height: 40px;
+	max-height: 40px;
+	border-radius: 50%;
+	overflow: hidden;
+	object-fit: cover;
+	flex-shrink: 0;
+}

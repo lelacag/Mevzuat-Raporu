@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/lang.php'; // defines t(); not loaded via header.php in API context
 
 $user_id = get_current_user_id();
 
@@ -23,7 +24,8 @@ $parent_id = $_POST['parent_id'] ?? $_GET['parent_id'] ?? 0;
 $content = $_POST['content'] ?? '';
 
 if ($parent_id && !empty($content)) {
-    $res = create_post($user_id, $content, $parent_id);
+    $mention_confirmation = prepare_post_mention_confirmation($content);
+    $res = create_post($user_id, $content, $parent_id, null, $mention_confirmation);
     if (isset($res['error'])) {
         if ($res['error'] === 'limit_exceeded') {
             $_SESSION['flash_error'] = $res['message'];

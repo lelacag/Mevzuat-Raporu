@@ -16,7 +16,7 @@ if (!$comment_id || !$event_id) {
 }
 
 $pdo = db_connect();
-$stmt = $pdo->prepare("SELECT c.*, u.username, e.title FROM events_comments c JOIN users u ON c.user_id = u.id JOIN events e ON c.event_id = e.id WHERE c.id = ? AND c.event_id = ? LIMIT 1");
+$stmt = $pdo->prepare("SELECT c.*, u.username, u.profile_image, e.title FROM events_comments c JOIN users u ON c.user_id = u.id JOIN events e ON c.event_id = e.id WHERE c.id = ? AND c.event_id = ? LIMIT 1");
 $stmt->execute([$comment_id, $event_id]);
 $parent = $stmt->fetch(PDO::FETCH_ASSOC);
 if (!$parent) {
@@ -38,13 +38,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         header('Location: ' . BASE_PATH . '/event_comment_reply.php?comment_id=' . $comment_id . '&event_id=' . $event_id);
         exit;
     }
+    $filtered = censor_bad_words($content)['clean'];
+    $mentions = mention_resolution_enabled() ? confirm_mention_request($filtered) : null;
     try {
-        $filtered = censor_bad_words($content)['clean'];
+        if ($mentions !== null) {
+            $pdo->beginTransaction();
+        }
         $ins = $pdo->prepare("INSERT INTO events_comments (event_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())");
         $ins->execute([$event_id, $user_id, $comment_id, $filtered]);
         $newId = $pdo->lastInsertId();
+        if ($mentions !== null) {
+            save_mention_resolution($pdo, 'event_comment', (int)$newId, $filtered, $mentions);
+        }
         // increment replies_count on parent
         $pdo->prepare("UPDATE events_comments SET replies_count = COALESCE(replies_count,0) + 1 WHERE id = ?")->execute([$comment_id]);
+        if ($mentions !== null) {
+            $pdo->commit();
+            try {
+                notify_confirmed_mentions($mentions, $user_id, 'event',
+                    event_view_url($event_id, $parent['title'] ?? '') . '#comment-' . (int)$newId);
+            } catch (Throwable $e) {
+                error_log('event reply mention notification: ' . $e->getMessage());
+                $_SESSION['flash_error'] = 'Bahsetme bildirimi gönderilemedi.';
+            }
+        }
         // notify parent comment author (if different)
         if (!empty($parent['user_id']) && $parent['user_id'] != $user_id) {
             try {
@@ -55,7 +72,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $_SESSION['flash'] = 'Yanıtınız eklendi.';
         header('Location: ' . event_view_url($event_id, $parent['title'] ?? '') . '#comment-' . $newId);
         exit;
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         error_log('event_comment_reply error: ' . $e->getMessage());
         $_SESSION['flash_error'] = 'Yanıt eklenemedi.';
         header('Location: ' . event_view_url($event_id, $parent['title'] ?? ''));
@@ -71,8 +91,9 @@ $csrf_token = generate_csrf_token();
         <article class="card-box padded">
             <h1>↩️ Yorum Yanıtla</h1>
             <div class="panel-muted">
-                <div class="small muted"><strong>@<?= htmlspecialchars($parent['username']) ?></strong> · <?= date('d.m.Y H:i', strtotime($parent['created_at'])) ?></div>
-                <div><?= nl2br(linkify_text(htmlspecialchars($parent['content']))) ?></div>
+                <div class="post-card-author-row"><?= render_user_avatar($parent, 40, 'post-card-avatar', false) ?><a class="post-card-username" href="<?= htmlspecialchars(profile_url($parent['username'])) ?>"><?= htmlspecialchars($parent['username']) ?></a><span class="post-card-time"><?= date('d.m.Y H:i', strtotime($parent['created_at'])) ?></span></div>
+                <?php $parent_mentions = content_mention_resolution('event_comment', $parent['id'], $parent['content']); ?>
+                <div><?= nl2br($parent_mentions === null ? linkify_text(htmlspecialchars($parent['content'])) : linkify_text($parent['content'], $parent_mentions)) ?></div>
             </div>
 
             <form method="POST" class="post-form">

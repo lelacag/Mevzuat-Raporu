@@ -17,6 +17,7 @@
         <?php endif; ?>
         <div class="post-card-actions mt-8">
             <a href="<?= htmlspecialchars(event_view_url((int)$eu['event_id'], $eu['event_title'] ?? '')) ?>">Etkinlik sayfasına git</a>
+            <?php $reshare_type = 'event_update'; $reshare_id = (int)$eu['id']; require __DIR__ . '/reshare-source-actions.php'; ?>
         </div>
     </div>
 </article>

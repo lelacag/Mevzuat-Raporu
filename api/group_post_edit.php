@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/lang.php'; // defines t(); not loaded via header.php in API context
 
 $user_id = get_current_user_id();
 
@@ -41,18 +42,35 @@ if ($post_id && !empty($content)) {
         // Censor bad words
         $censored = censor_bad_words($content);
         $filtered_content = $censored['clean'];
+        $mentions = mention_resolution_enabled() ? confirm_mention_request($filtered_content) : null;
         
         // Save edit history before updating
         $prev_content = $post['content'] ?? '';
         try {
-            query("INSERT INTO group_post_edits (post_id, editor_id, previous_content, new_content) VALUES (?, ?, ?, ?)",
-                [$post_id, $user_id, $prev_content, $filtered_content]);
-        } catch (Exception $e) {
-            error_log('group_post_edit: failed to save edit history: ' . $e->getMessage());
+            $pdo = db_connect();
+            if ($mentions !== null) {
+                $pdo->beginTransaction();
+            }
+            try {
+                query("INSERT INTO group_post_edits (post_id, editor_id, previous_content, new_content) VALUES (?, ?, ?, ?)",
+                    [$post_id, $user_id, $prev_content, $filtered_content]);
+            } catch (Exception $e) {
+                error_log('group_post_edit: failed to save edit history: ' . $e->getMessage());
+            }
+            query("UPDATE group_posts SET content = ?, updated_at = NOW() WHERE id = ?", [$filtered_content, $post_id]);
+            if ($mentions !== null) {
+                save_mention_resolution($pdo, 'group_post', $post_id, $filtered_content, $mentions);
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if (isset($pdo) && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('group_post_edit: ' . $e->getMessage());
+            $_SESSION['flash_error'] = 'Gönderi düzenlenemedi.';
+            header('Location: ' . $referer);
+            exit;
         }
-        
-        // Update post
-        query("UPDATE group_posts SET content = ?, updated_at = NOW() WHERE id = ?", [$filtered_content, $post_id]);
         $_SESSION['flash'] = 'Gönderi düzenlendi.';
     } else {
         $_SESSION['flash_error'] = 'Bu gönderiyi düzenleme yetkiniz yok.';

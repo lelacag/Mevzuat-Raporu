@@ -21,6 +21,11 @@ return [
     
     // Post creation
     'post_placeholder' => 'what are you thinking today?',
+    'mention_confirm_title' => 'Confirm mentions',
+    'mention_confirm_help' => 'Choose who each ambiguous mention refers to.',
+    'mention_confirm_none' => 'Do not mention anyone',
+    'mention_confirm_reselect_file' => 'Please select your file again before continuing.',
+    'mention_confirm_submit' => 'Continue',
     'post_submit_btn' => 'post',
     'post_empty_error' => 'Post content cannot be empty.',
     'post_length_error' => 'Post cannot be longer than %d characters.',
@@ -56,8 +61,13 @@ return [
     'post_invalid_request' => 'Invalid request.',
     
     // CAPTCHA
-    'captcha_instruction' => 'Type the <strong>GREEN</strong> word below:',
-    'captcha_placeholder' => 'Type the green word here',
+    'captcha_instruction' => 'Type the underlined <strong>green</strong> code or listen to the audio code:',
+    'captcha_instruction_monochrome' => 'Type the underlined code or listen to the audio code:',
+    'captcha_placeholder' => 'Type the code here',
+    'captcha_audio_label' => 'Audio security code',
+    'captcha_audio_link' => 'Open the audio code separately',
+    'captcha_audio_unavailable' => 'Audio verification is currently unavailable. Please try again later.',
+    'captcha_image_alt' => 'Security image containing an underlined code',
     
     // Cookie Compliance
     'cookie_notice_text' => 'This site uses cookies for essential functionality.',
@@ -113,7 +123,7 @@ return [
     'terms_intellectual_property' => '6. Intellectual Property',
     'terms_ip_desc' => 'The platform\'s design, logo, and original content are protected by copyright. Unauthorized use is prohibited.',
     'terms_user_content' => '7. User Content',
-    'terms_user_content_desc' => 'You are responsible for the content you share. The platform cannot be held liable for user-generated content.',
+    'terms_user_content_desc' => 'You are responsible for the content you share. The platform cannot be held liable for user-generated content. You retain ownership and intellectual property rights in any file you upload to our servers. By accepting these terms, you authorize Mevzuat Raporu to edit, technically transform, restrict access to, or delete such files as reasonably necessary to operate and secure the service, comply with the law, or enforce platform rules. This authorization does not transfer ownership of the files.',
     'terms_disclaimer' => '8. Disclaimer',
     'terms_disclaimer_desc' => 'The platform is provided "as is". No guarantee of uninterrupted or error-free operation is provided.',
     'terms_limitation' => '9. Limitation of Liability',
@@ -200,7 +210,10 @@ return [
 
     // Notification types
     'notification_like' => 'liked your post',
+    'notification_reshare' => 'reshared your post',
+    'notification_quote' => 'quoted your post',
     'notification_reply' => 'replied to your post',
+    'notification_thread_reply' => 'replied to a thread you participated in',
     'notification_follow' => 'started following you',
     'notification_account_approved' => 'your account was approved',
     'notification_report' => 'your post was reported or removed',
@@ -250,6 +263,7 @@ return [
     'perm.view_reports' => 'View reports',
     'perm.moderate_content' => 'Moderate content',
     'perm.manage_bad_words' => 'Manage bad words',
+    'perm.manage_nlp_corrections' => 'Manage NLP corrections',
     'perm.manage_whitelist' => 'Manage whitelist',
     'perm.manage_roles' => 'Manage roles',
     'perm.manage_events' => 'Manage events',
