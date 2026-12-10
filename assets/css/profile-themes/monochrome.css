@@ -57,6 +57,93 @@ html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-th
     color: #111;
 }
 
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation {
+    gap: 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item {
+    height: 44px;
+    gap: 0;
+    margin-right: 0;
+    overflow: visible;
+    border: 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .insert-tag {
+    position: relative;
+    isolation: isolate;
+    width: 44px;
+    height: 44px;
+    justify-content: flex-end;
+    padding-right: 5px;
+    margin: 0;
+    border: 0 !important;
+    color: #111 !important;
+    background: transparent !important;
+    font-size: 12px;
+    line-height: 1;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .insert-tag::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    right: 0;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    transform: translateY(-50%);
+    background: #ddd;
+    border: 1px solid #999;
+    border-radius: 999px 0 0 999px;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .insert-tag:hover::before {
+    background: #bbb;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .tag-nav-item {
+    position: relative;
+    isolation: isolate;
+    justify-content: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border: 0;
+    color: #111;
+    background: transparent;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .tag-nav-item::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 50% 0 auto;
+    height: 18px;
+    box-sizing: border-box;
+    transform: translateY(-50%);
+    background: #f3f4f6;
+    border: 1px solid #999;
+    border-left: 0;
+    border-radius: 0 999px 999px 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .tag-nav-item:first-child::before {
+    border-left: 1px solid #999;
+    border-radius: 999px;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item .tag-nav-item:hover::before {
+    background: #e9ebee;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .tag-navigation .tag-item :is(.insert-tag, .tag-nav-item):focus-visible {
+    outline: 2px solid #111;
+    outline-offset: -3px;
+}
+
 .user-theme-monochrome.page-index .announcement-box {
     color: #111;
     background: #f7f7f7;
@@ -191,7 +278,8 @@ html:not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-
 }
 
 .user-theme-monochrome:not(.page-profile) .post-card .premium-star {
-    filter: grayscale(1);
+    filter: none;
+    color: #ffd700;
 }
 
 .user-theme-monochrome:not(.page-profile) .post-test .test-result {
@@ -966,8 +1054,13 @@ html:not(.accessibility-dark-contrast) body.user-theme-monochrome .groups-layout
     filter: grayscale(1) brightness(0);
 }
 
-.profile-theme-monochrome :is(.premium-star, .profile-rps-move, .post-card-icon, .post-action-icon, .composer-icon, .invite-btn) {
+.profile-theme-monochrome :is(.profile-rps-move, .post-card-icon, .post-action-icon, .composer-icon, .invite-btn) {
     filter: grayscale(1);
+}
+
+.profile-theme-monochrome .premium-star {
+    filter: none;
+    color: #ffd700;
 }
 
 .profile-theme-monochrome .profile-summary {

@@ -605,3 +605,41 @@ ap; }
     font-size: 12px;
     color: #555;
 }
+
+/* No-JS upload indicator: shown once a valid file is chosen and submit is pressed */
+.photo-upload-progress {
+    display: none;
+    margin-top: 12px;
+    font-size: 0.875rem;
+    color: #205a29;
+}
+.photo-upload-progress-track {
+    display: block;
+    position: relative;
+    height: 6px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: #e3ece0;
+}
+.photo-upload-progress-track::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -40%;
+    width: 40%;
+    border-radius: 3px;
+    background: #407b28;
+    animation: photo-upload-slide 1.1s linear infinite;
+}
+.photo-upload-form:has(.photo-file-input:valid):has(.btn-post:is(:active, :focus)) .photo-upload-progress {
+    display: block;
+}
+@keyframes photo-upload-slide {
+    from { left: -40%; }
+    to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .photo-upload-progress-track::before { animation-duration: 3s; }
+}

@@ -113,6 +113,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'remove_member') {
+        if (empty($_POST['confirm_remove_member'])) {
+            $_SESSION['flash'] = 'Üyeyi çıkarmak için onay kutusunu işaretleyin.';
+            header('Location: ' . group_edit_url($slug) . '?tab=members');
+            exit;
+        }
         $member_id = intval($_POST['member_id'] ?? 0);
         try {
             // Only remove if the user is currently a member (any role); prevent removing self to be safe
@@ -769,10 +774,11 @@ if (!in_array($active_tab, ['settings', 'applications', 'members'])) $active_tab
                     </a>
                     <span class="member-manage-meta muted small"><?= htmlspecialchars(date('d.m.Y', strtotime($m['joined_at']))) ?></span>
                     <?php if ((int)$m['user_id'] !== (int)$user_id && $m['role'] !== 'admin'): ?>
-                    <form method="POST" class="form-inline" onsubmit="return confirm('@<?= htmlspecialchars($m['username'], ENT_QUOTES, 'UTF-8') ?> topluluktan çıkarılsın mı?');">
+                    <form method="POST" class="form-inline">
                         <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
                         <input type="hidden" name="action" value="remove_member">
                         <input type="hidden" name="member_id" value="<?= (int)$m['user_id'] ?>">
+                        <label><input type="checkbox" name="confirm_remove_member" value="1" required> Çıkarmayı onayla</label>
                         <button type="submit" class="btn btn-danger">Çıkar</button>
                     </form>
                     <?php endif; ?>

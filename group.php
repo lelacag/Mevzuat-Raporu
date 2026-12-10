@@ -155,7 +155,7 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($card_id) {
             $selected_card = community_card_get($pdo, $card_id, (int)$user_id, is_admin());
             $card_group = community_card_group($pdo, (int)$group['id'], (int)$user_id, is_admin());
-            if (!$selected_card || (int)$selected_card['group_id'] !== (int)$group['id']
+            if (!$selected_card || $selected_card['moderation_status'] === 'rejected' || (int)$selected_card['group_id'] !== (int)$group['id']
                 || empty($card_group['cards_enabled'])) {
                 $preview_error = 'Kart bu toplulukta paylaşılamıyor.';
                 $skip_create = true;
@@ -217,6 +217,7 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $mentions = null;
                 }
+                $defterCollected = false;
                 try {
                     if ($mentions !== null || $card_id) {
                         $pdo->beginTransaction();
@@ -230,6 +231,11 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($card_id) {
                         $card_link = $pdo->prepare('INSERT INTO community_card_posts (post_id, card_id, is_review) VALUES (?, ?, ?)');
                         $card_link->execute([$newPostId, $card_id, isset($_POST['card_review']) ? 1 : 0]);
+                        if ($scheduled_at_sql === null && defters_enabled($pdo)) {
+                            foreach (defter_user_cards($pdo, (int)$user_id, null, $card_id) as $defterCard) {
+                                if ($defterCard['collected']) $defterCollected = true;
+                            }
+                        }
                     }
                     if ($mentions !== null) {
                         save_mention_resolution($pdo, 'group_post', $newPostId, $filtered_content, $mentions);
@@ -260,6 +266,7 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 save_draft($user_id, '');
                 if ($card_id) unset($_SESSION['community_card_draft']);
                 $_SESSION['flash'] = (!empty($scheduled_at_sql) ? 'Gönderi zamanlandı' : 'Gönderi paylaşıldı');
+                if ($defterCollected) $_SESSION['flash'] .= ' Bu kart defter koleksiyonunda; profilindeki Defterler bağlantısından görebilirsin.';
                 header('Location: ' . BASE_PATH . '/g/' . urlencode($slug));
                 exit;
             }
@@ -502,9 +509,6 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
         <?php if ($is_member && $can_view): ?>
         <?php if (community_cards_enabled()):
             $card_group = community_card_group($pdo, (int)$group['id'], (int)$user_id, is_admin());
-            if (!empty($card_group['cards_enabled'])): ?>
-                <p><a href="<?= htmlspecialchars(community_cards_url($group['slug']), ENT_QUOTES, 'UTF-8') ?>">Topluluk kartlarını görüntüle veya kart ekle</a></p>
-            <?php endif;
         endif; ?>
         <!-- Post Form -->
         <div class="post-form-container">
@@ -523,7 +527,7 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
 
                         <span class="tag-item">
                             <?php if ($user_id): ?>
-                                <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="Insert #<?= htmlspecialchars($tag_clean) ?>">+</button>
+                                <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle" title="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle">+</button>
                             <?php endif; ?>
                             <a href="<?= BASE_PATH ?>/ara?tag=<?= urlencode($tag_clean) ?>" class="tag-nav-item" data-tag="<?= htmlspecialchars($tag_clean) ?>">
                                 <?= htmlspecialchars($tag_clean) ?>

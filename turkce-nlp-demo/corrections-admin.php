@@ -53,9 +53,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_admin_action('nlp_correction_toggle', '#' . $id . ' enabled=' . (int) $enabled, $current_user_id);
         }
     } elseif ($action === 'delete' && $id > 0) {
-        $result = nlp_corrections_delete($id);
-        if ($result['ok'] && function_exists('log_admin_action')) {
-            log_admin_action('nlp_correction_delete', '#' . $id, $current_user_id);
+        if (empty($_POST['confirm_delete'])) {
+            $result = ['ok' => false, 'error' => 'Silmek için onay kutusunu işaretleyin.'];
+        } else {
+            $result = nlp_corrections_delete($id);
+            if ($result['ok'] && function_exists('log_admin_action')) {
+                log_admin_action('nlp_correction_delete', '#' . $id, $current_user_id);
+            }
         }
     } elseif ($action === 'bulk') {
         $raw = (string) ($_POST['bulk_text'] ?? '');
@@ -278,10 +282,11 @@ $csrf_token = generate_csrf_token();
                             <input type="hidden" name="enabled" value="<?= empty($row['enabled']) ? '1' : '0' ?>">
                             <button class="btn btn-sec" type="submit"><?= empty($row['enabled']) ? 'Aç' : 'Kapat' ?></button>
                         </form>
-                        <form method="post" onsubmit="return confirm('Silinsin mi?');">
+                        <form method="post">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+                            <label><input type="checkbox" name="confirm_delete" value="1" required> Silmeyi onayla</label>
                             <button class="btn btn-danger" type="submit">Sil</button>
                         </form>
                     </td>

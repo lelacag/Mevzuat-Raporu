@@ -549,6 +549,11 @@ $profile_theme = $profile_user['profile_theme'] ?? 'default';
                         <span class="stat-label">Fotoğraf</span>
                     </a>
                     <?php endif; ?>
+                    <?php if (defters_enabled($pdo)): ?>
+                    <a href="<?= htmlspecialchars(defters_url($profile_user['username']), ENT_QUOTES, 'UTF-8') ?>" class="stat">
+                        <span class="stat-label">Defterler</span>
+                    </a>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -577,7 +582,7 @@ $profile_theme = $profile_user['profile_theme'] ?? 'default';
 
                                     <span class="tag-item">
                                         <?php if ($current_user_id): ?>
-                                            <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="Insert #<?= htmlspecialchars($tag_clean) ?>">+</button>
+                                            <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle" title="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle">+</button>
                                         <?php endif; ?>
                                         <a href="<?= BASE_PATH ?>/ara?tag=<?= urlencode($tag_clean) ?>" class="tag-nav-item" data-tag="<?= htmlspecialchars($tag_clean) ?>">
                                             <?= htmlspecialchars($tag_clean) ?>

@@ -60,7 +60,7 @@ function community_card_tag_activity(PDO $pdo, ?int $groupId = null, ?string $si
         JOIN groups_table g ON g.id = c.group_id
         JOIN group_posts gp ON gp.id = cp.post_id AND gp.group_id = c.group_id
         JOIN users u ON u.id = gp.user_id
-        WHERE $visibility AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
+        WHERE $visibility AND c.moderation_status <> 'rejected' AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
             AND (gp.scheduled_at IS NULL OR gp.scheduled_at <= UTC_TIMESTAMP()) $postDate");
     $stmt->execute($params);
     $activity = [];
@@ -75,7 +75,7 @@ function community_card_tag_activity(PDO $pdo, ?int $groupId = null, ?string $si
         JOIN community_cards c ON c.id = r.card_id
         JOIN groups_table g ON g.id = c.group_id
         JOIN users u ON u.id = r.user_id
-        WHERE $visibility AND u.deleted_at IS NULL $ratingDate");
+        WHERE $visibility AND c.moderation_status <> 'rejected' AND u.deleted_at IS NULL $ratingDate");
     $stmt->execute($params);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $row['content'] = '#' . community_card_tag($row['title'], (int)$row['card_id']);
@@ -93,7 +93,7 @@ function community_card_search(PDO $pdo, string $term, ?int $viewer, bool $admin
     $access = $admin ? '1 = 1' : 'g.is_private = 0 OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = ?)';
     $stmt = $pdo->prepare("SELECT c.id, c.title, c.card_type, c.image_mime, g.slug, g.name AS group_name
         FROM community_cards c JOIN groups_table g ON g.id = c.group_id
-        WHERE ($access) ORDER BY c.title, c.id");
+        WHERE ($access) AND c.moderation_status <> 'rejected' ORDER BY c.title, c.id");
     $stmt->execute($admin ? [] : [$viewer ?: 0]);
     $tag = community_card_tag($needle, 0);
     $matches = [];
@@ -115,7 +115,7 @@ function community_card_search_posts(PDO $pdo, array $cardIds, ?int $viewer, int
         JOIN community_cards c ON c.id = cp.card_id
         JOIN group_posts gp ON gp.id = cp.post_id AND gp.group_id = c.group_id
         JOIN groups_table g ON g.id = gp.group_id JOIN users u ON u.id = gp.user_id
-        WHERE cp.card_id IN ($placeholders) AND $access AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
+        WHERE cp.card_id IN ($placeholders) AND c.moderation_status <> 'rejected' AND $access AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
             AND (gp.scheduled_at IS NULL OR gp.scheduled_at <= UTC_TIMESTAMP())";
     $stmt = $pdo->prepare("SELECT COUNT(*) $from");
     $stmt->execute($params);
@@ -131,7 +131,7 @@ function community_card_search_posts(PDO $pdo, array $cardIds, ?int $viewer, int
         JOIN group_posts gp ON gp.id = cp.post_id AND gp.group_id = c.group_id
         JOIN groups_table g ON g.id = gp.group_id JOIN users u ON u.id = gp.user_id
         LEFT JOIN community_card_ratings r ON r.card_id = cp.card_id AND r.user_id = gp.user_id
-        WHERE cp.card_id IN ($placeholders) AND $access AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
+        WHERE cp.card_id IN ($placeholders) AND c.moderation_status <> 'rejected' AND $access AND gp.deleted_at IS NULL AND u.deleted_at IS NULL
             AND (gp.scheduled_at IS NULL OR gp.scheduled_at <= UTC_TIMESTAMP())
         ORDER BY gp.created_at DESC, gp.id DESC LIMIT ? OFFSET ?");
     $stmt->execute(array_merge([$viewer ?: 0], $params, [$limit, $offset]));
@@ -217,13 +217,15 @@ function community_card_group(PDO $pdo, int $groupId, ?int $viewer, bool $admin)
 
 function community_card_get(PDO $pdo, int $id, ?int $viewer, bool $admin): ?array {
     $stmt = $pdo->prepare('SELECT c.id, c.group_id, c.user_id, c.card_type, c.title, c.details, c.image_mime, c.created_at,
+        c.moderation_status, c.moderation_reason, c.reviewed_by, c.reviewed_at, c.revision,
         g.name AS group_name, g.slug, g.is_private,
         (SELECT AVG(r.score) FROM community_card_ratings r JOIN users u ON u.id = r.user_id AND u.deleted_at IS NULL WHERE r.card_id = c.id) AS avg_score,
         (SELECT COUNT(*) FROM community_card_ratings r JOIN users u ON u.id = r.user_id AND u.deleted_at IS NULL WHERE r.card_id = c.id) AS rating_count
         FROM community_cards c JOIN groups_table g ON g.id = c.group_id WHERE c.id = ?');
     $stmt->execute([$id]);
     $card = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$card || !community_card_group($pdo, (int)$card['group_id'], $viewer, $admin)) {
+    if (!$card || ($card['moderation_status'] === 'rejected' && !$admin && (int)$card['user_id'] !== $viewer)
+        || !community_card_group($pdo, (int)$card['group_id'], $viewer, $admin)) {
         return null;
     }
     $details = json_decode($card['details'], true);
@@ -234,13 +236,131 @@ function community_card_get(PDO $pdo, int $id, ?int $viewer, bool $admin): ?arra
     return $card;
 }
 
+function community_card_moderation_labels(): array {
+    return ['pending' => 'İnceleme bekliyor', 'approved' => 'Onaylandı', 'rejected' => 'Reddedildi'];
+}
+
+function community_card_moderate(PDO $pdo, int $id, int $actorId, int $revision, string $action, array $input, bool $admin, ?array $photo = null): void {
+    if (!in_array($action, $admin ? ['approve', 'reject', 'save'] : ['resubmit'], true)) {
+        throw new InvalidArgumentException('Bu kart işlemi için yetkiniz yok.');
+    }
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT id, group_id, user_id, card_type, title, details, image_mime,
+            moderation_status, moderation_reason, reviewed_by, reviewed_at, revision
+            FROM community_cards WHERE id = ? FOR UPDATE');
+        $stmt->execute([$id]);
+        $before = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$before) throw new InvalidArgumentException('Kart bulunamadı.');
+        if (!$admin && ((int)$before['user_id'] !== $actorId || $before['moderation_status'] !== 'rejected')) {
+            throw new InvalidArgumentException('Yalnızca size ait reddedilmiş bir kartı yeniden gönderebilirsiniz.');
+        }
+        if ((int)$before['revision'] !== $revision) {
+            throw new InvalidArgumentException('Kart başka bir işlemle değiştirildi. Sayfayı yenileyip tekrar deneyin.');
+        }
+        $after = $before;
+        $imageUpdated = false;
+        if (in_array($action, ['save', 'resubmit'], true)) {
+            [$after['title'], $details] = community_card_validate($before['card_type'], $input);
+            if ($photo !== null && !empty($input['remove_photo'])) {
+                throw new InvalidArgumentException('Yeni fotoğraf yükleme veya mevcut fotoğrafı kaldırma işlemlerinden birini seçin.');
+            }
+            if ($action === 'resubmit' && $after['title'] === $before['title']
+                && $details === json_decode($before['details'], true, 512, JSON_THROW_ON_ERROR)
+                && (empty($input['remove_photo']) || empty($before['image_mime'])) && $photo === null) {
+                throw new InvalidArgumentException('Yeniden göndermeden önce kart bilgilerini veya fotoğrafını düzeltin.');
+            }
+            $after['details'] = json_encode($details, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $imageUpdated = $photo !== null || !empty($input['remove_photo']);
+            if ($imageUpdated) $after['image_mime'] = $photo['mime'] ?? null;
+        }
+        if ($action === 'reject') {
+            $reason = trim((string)($input['reason'] ?? ''));
+            if ($reason === '' || mb_strlen($reason, 'UTF-8') > 500) {
+                throw new InvalidArgumentException('Ret gerekçesi 1–500 karakter olmalıdır.');
+            }
+            $after['moderation_status'] = 'rejected';
+            $after['moderation_reason'] = $reason;
+        } elseif ($action === 'approve' || $action === 'resubmit') {
+            $after['moderation_status'] = $action === 'approve' ? 'approved' : 'pending';
+            $after['moderation_reason'] = '';
+        }
+        if ($action !== 'save') {
+            $after['reviewed_by'] = $action === 'resubmit' ? null : $actorId;
+            $after['reviewed_at'] = $action === 'resubmit' ? null : gmdate('Y-m-d H:i:s');
+        }
+        $after['revision'] = (int)$before['revision'] + 1;
+        $stmt = $pdo->prepare('UPDATE community_cards SET title = ?, details = ?, image_mime = ?,
+            image_data = CASE WHEN ? = 1 THEN ? ELSE image_data END,
+            moderation_status = ?, moderation_reason = ?, reviewed_by = ?, reviewed_at = ?, revision = ? WHERE id = ?');
+        $stmt->execute([$after['title'], $after['details'], $after['image_mime'],
+            $imageUpdated ? 1 : 0, $photo['data'] ?? null,
+            $after['moderation_status'], $after['moderation_reason'], $after['reviewed_by'], $after['reviewed_at'],
+            $after['revision'], $id]);
+        $pdo->prepare('INSERT INTO community_card_audit_logs (card_id, actor_id, action, before_data, after_data) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$id, $actorId, $action, json_encode($before, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                json_encode(array_merge($after, ['image_updated' => $imageUpdated]), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+function community_card_review_queue(PDO $pdo, string $status, string $term, int $page): array {
+    if (!in_array($status, array_merge(['all'], array_keys(community_card_moderation_labels())), true) || $page < 1) {
+        throw new InvalidArgumentException('Geçerli bir inceleme filtresi ve sayfa seçin.');
+    }
+    $where = $status === 'all' ? '1 = 1' : 'c.moderation_status = ?';
+    $params = $status === 'all' ? [] : [$status];
+    if ($term !== '') {
+        $where .= ' AND (c.title LIKE ? OR u.username LIKE ? OR g.name LIKE ?)';
+        $needle = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term) . '%';
+        array_push($params, $needle, $needle, $needle);
+    }
+    $from = "FROM community_cards c JOIN groups_table g ON g.id = c.group_id
+        JOIN users u ON u.id = c.user_id WHERE $where";
+    $stmt = $pdo->prepare("SELECT COUNT(*) $from");
+    $stmt->execute($params);
+    $total = (int)$stmt->fetchColumn();
+    $stmt = $pdo->prepare("SELECT c.id, c.title, c.card_type, c.image_mime, c.moderation_status, c.created_at, c.revision,
+        u.username, g.name AS group_name, g.slug $from ORDER BY c.id DESC LIMIT 24 OFFSET ?");
+    $stmt->execute(array_merge($params, [($page - 1) * 24]));
+    return ['cards' => $stmt->fetchAll(PDO::FETCH_ASSOC), 'total' => $total];
+}
+
 function community_card_set_rating(PDO $pdo, int $cardId, int $userId, int $score): void {
     if ($score < 0 || $score > 10 || $score % 2 !== 0) {
         throw new InvalidArgumentException('Geçerli bir puan seçin.');
     }
-    $stmt = $pdo->prepare('INSERT INTO community_card_ratings (card_id, user_id, score) VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE score = VALUES(score)');
-    $stmt->execute([$cardId, $userId, $score]);
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) $pdo->beginTransaction();
+    try {
+        $active = $pdo->prepare("SELECT id FROM community_cards WHERE id = ? AND moderation_status <> 'rejected' FOR UPDATE");
+        $active->execute([$cardId]);
+        if (!$active->fetchColumn()) throw new InvalidArgumentException('Bu kart puanlanamıyor.');
+        $stmt = $pdo->prepare('INSERT INTO community_card_ratings (card_id, user_id, score) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE score = VALUES(score)');
+        $stmt->execute([$cardId, $userId, $score]);
+        defter_record_rating($pdo, $cardId, $userId);
+        if ($ownsTransaction) $pdo->commit();
+    } catch (Throwable $e) {
+        if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+function community_card_remove_rating(PDO $pdo, int $cardId, int $userId): void {
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM community_card_ratings WHERE card_id = ? AND user_id = ?')->execute([$cardId, $userId]);
+        defter_forget_rating($pdo, $cardId, $userId);
+        if ($ownsTransaction) $pdo->commit();
+    } catch (Throwable $e) {
+        if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
 }
 
 function community_card_rating_icons(float $score): string {
@@ -281,6 +401,7 @@ function community_card_prepare_photo(array $file): ?array {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         return null;
     }
+    require_once __DIR__ . '/image_upload_security.php';
     $path = (string)($file['tmp_name'] ?? '');
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($path)
         || (int)($file['size'] ?? 0) <= 0 || (int)$file['size'] > 2 * 1024 * 1024) {

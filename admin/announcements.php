@@ -1453,6 +1453,7 @@ if ($action === 'celebrations') {
     exit;
 }
 ?>
+        <?php include __DIR__ . '/_nav.php'; ?>
         <style>
             /* Fallback admin styling (applies even if external CSS fails to load) */
             .admin-page { max-width: 1200px; margin: 0 auto; padding: 20px; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }

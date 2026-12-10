@@ -116,6 +116,7 @@ $module_files = [
     __DIR__ . '/../modules/admin.php',
     __DIR__ . '/../modules/groups.php',
     __DIR__ . '/../modules/community_cards.php',
+    __DIR__ . '/../modules/defters.php',
     __DIR__ . '/../modules/group_post_emails.php',
 ];
 

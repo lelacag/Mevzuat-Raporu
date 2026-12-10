@@ -1233,6 +1233,11 @@ if ($context === 'group' && $group) {
             <a href="<?= $back_url ?>" class="btn-outline">İptal</a>
             <button type="submit" class="btn-post">Önizlemeye Geç →</button>
         </div>
+
+        <div class="photo-upload-progress" role="status" aria-live="polite">
+            <span class="photo-upload-progress-label">Yükleniyor, lütfen bekleyin…</span>
+            <span class="photo-upload-progress-track" aria-hidden="true"></span>
+        </div>
     </form>
 
 <?php endif; ?>

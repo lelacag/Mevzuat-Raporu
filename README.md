@@ -116,6 +116,14 @@ için yapılandırılmamıştır.
 
 ## Hızlı başlangıç
 
+### Community cards and Defters
+
+Apply `migrations/0018_community_cards.sql` and `migrations/0020_community_card_stream_links.sql`, then run `php tools/migrate_defters.php --apply`, `php tools/migrate_card_moderation.php --apply`, and `php tools/migrate_defter_rewards.php --apply` before setting `COMMUNITY_CARDS_ENABLED=1`.
+
+Admins manage collections and completion gifts at `/admin/defters.php`, and review cards at `/admin/community_cards.php`. Rejected cards are hidden; authors can correct and resubmit them. Completion gifts are assigned once per user and collection, with unfilled rewards waiting for available codes.
+
+Run `php tools/test_defters.php`, `php tools/test_defter_rewards.php`, and `php tools/test_card_moderation.php` for the database-backed feature checks.
+
 ### 1) Depoyu alın
 
 ```bash

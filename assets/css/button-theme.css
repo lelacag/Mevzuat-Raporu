@@ -63,6 +63,95 @@
     text-decoration: none;
 }
 
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation {
+    gap: 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item {
+    height: 44px;
+    gap: 0;
+    margin-right: 0;
+    overflow: visible;
+    border: 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .insert-tag {
+    position: relative;
+    isolation: isolate;
+    width: 44px;
+    height: 44px;
+    justify-content: flex-end;
+    padding-right: 5px;
+    margin: 0;
+    border: 0;
+    background: transparent !important;
+    box-shadow: none;
+    font-size: 12px;
+    line-height: 1;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .insert-tag::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    right: 0;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    transform: translateY(-50%);
+    background: linear-gradient(to bottom, #315b21, #27491b);
+    border: 1px solid #3e7729;
+    border-radius: 999px 0 0 999px;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .insert-tag:hover {
+    background: transparent !important;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .insert-tag:hover::before {
+    background: linear-gradient(to bottom, #27491b, #1d3915);
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item {
+    position: relative;
+    isolation: isolate;
+    justify-content: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border: 0;
+    background: transparent;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 50% 0 auto;
+    height: 18px;
+    box-sizing: border-box;
+    transform: translateY(-50%);
+    background: #f3f4f6;
+    border: 1px solid #bbb;
+    border-left: 0;
+    border-radius: 0 999px 999px 0;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item:first-child::before {
+    border-left: 1px solid #bbb;
+    border-radius: 999px;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item:hover {
+    background: transparent;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) .tag-navigation .tag-item .tag-nav-item:hover::before {
+    background: #e9ebee;
+}
+
 .profile-action-buttons .follow-btn-compact:not(.following) {
     border-color: #3e7729 !important;
     background: linear-gradient(to bottom, #315b21, #27491b) !important;

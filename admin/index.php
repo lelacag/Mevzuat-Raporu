@@ -210,7 +210,6 @@ include __DIR__ . '/_nav.php';
     <?php endif; ?>
 
     <div class="admin-grid">
-        <!-- Compact KPI row -->
         <div class="kpi-row">
             <div class="kpi">
                 <div class="kpi-label"><?= t('admin_total_members') ?></div>
@@ -233,15 +232,14 @@ include __DIR__ . '/_nav.php';
                 <div class="kpi-label"><?= t('admin_daily_visitors') ?></div>
                 <div class="kpi-value"><?= htmlspecialchars($today_visits) ?></div>
             </div>
-        </div>
-        <div class="card">
-            <h3><?= t('admin_total_deleted') ?></h3>
-            <p class="big"><?= htmlspecialchars($total_deleted) ?></p>
-        </div>
-
-        <div class="card">
-            <h3><?= t('admin_total_censored') ?></h3>
-            <p class="big"><?= htmlspecialchars($total_censored) ?></p>
+            <div class="kpi">
+                <div class="kpi-label"><?= t('admin_total_deleted') ?></div>
+                <div class="kpi-value"><?= htmlspecialchars($total_deleted) ?></div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><?= t('admin_total_censored') ?></div>
+                <div class="kpi-value"><?= htmlspecialchars($total_censored) ?></div>
+            </div>
         </div>
     </div> 
 
@@ -259,7 +257,7 @@ include __DIR__ . '/_nav.php';
                 <?php echo render_sparkline_svg($visits_series, 420, 80, '#8e44ad'); ?>
             </div>
             <div class="chart-card wide">
-                <h4>Sansürlü Gönderiler(Son 30 Gün)</h4>
+                <h4>Sansürlü Gönderiler (Son 30 Gün)</h4>
                 <?php echo render_sparkline_svg($censor_series, 840, 120, '#e74c3c'); ?>
             </div>
 
@@ -303,6 +301,4 @@ include __DIR__ . '/_nav.php';
             <a href="<?= BASE_PATH ?>/admin/reports.php" class="btn"><?= t('admin_reports_btn') ?></a>
             <a href="<?= BASE_PATH ?>/admin/badges.php" class="btn"><?= t('admin_badges_btn') ?></a>
         </nav>
-    </div>
-
 <?php include __DIR__ . '/_footer.php'; ?>

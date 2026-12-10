@@ -13,15 +13,17 @@ $extra_head .= '<link rel="stylesheet" href="' . htmlspecialchars($admin_css_url
 // so they load via the <link> tag above (allowed by CSP style-src 'self') without
 // needing a nonce. If you add new admin-specific classes, add them to admin.css.
 
+$extra_body_classes = array_merge((array)($extra_body_classes ?? []), ['admin-layout']);
 require_once __DIR__ . '/../includes/header.php';
 ?>
-<div class="admin-main-container" style="display:block!important;grid-template-columns:none!important;max-width:1200px!important;margin:0 auto!important;">
+<div class="admin-main-container">
   <div class="content-wrapper">
-    <header style="margin-bottom:18px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h1 style="margin:0;font-size:20px;">Admin Console</h1>
-        <a href="<?= BASE_PATH ?>/admin/index.php" class="btn btn-save">Back to Dashboard</a>
+    <header class="admin-console-header">
+      <div>
+        <span class="admin-eyebrow">Yönetim</span>
+        <h1>Admin Console</h1>
       </div>
+      <a href="<?= BASE_PATH ?>/admin/index.php" class="admin-header-link">Panele dön</a>
     </header>
 
     <?php /* IAP banner hidden — module inactive. Restore by setting IAP_ENABLED=true in modules/iap/config.php */ ?>

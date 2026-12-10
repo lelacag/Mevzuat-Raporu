@@ -3,7 +3,9 @@
 // Simple admin navigation partial
 $path = $_SERVER['REQUEST_URI'] ?? '';
 $active = '';
-if (strpos($path, '/admin/index.php') !== false || strpos($path, '/admin/') === 0) $active = 'index';
+$admin_nav_path = parse_url($path, PHP_URL_PATH) ?: '';
+$admin_nav_page = basename(rtrim($admin_nav_path, '/'));
+if (($admin_nav_page === 'admin' || $admin_nav_page === 'index.php') && ($_GET['section'] ?? '') !== 'maintenance') $active = 'index';
 if (strpos($path, 'users.php') !== false) $active = 'users';
 if (strpos($path, 'pending_users.php') !== false) $active = 'pending_users';
 if (strpos($path, 'reports.php') !== false) $active = 'reports';
@@ -30,7 +32,10 @@ try {
 }
 ?>
 
-<nav class="admin-nav">
+<nav class="admin-nav" aria-label="Yönetim menüsü">
+    <div class="admin-nav-row">
+    <span class="admin-nav-label">Genel</span>
+    <div class="admin-nav-links">
     <?php if (is_admin() || admin_has_perm(null, 'view_admin_dashboard')): ?>
     <a href="<?= BASE_PATH ?>/admin/index.php" class="<?= $active === 'index' ? 'active' : '' ?>">Panel</a>
 <?php endif; ?>
@@ -53,6 +58,11 @@ try {
         <?php endif; ?>
     </a>
 <?php endif; ?>
+    </div>
+    </div>
+    <div class="admin-nav-row">
+    <span class="admin-nav-label">İçerik</span>
+    <div class="admin-nav-links">
     <?php if (is_admin() || admin_has_perm(null, 'moderate_content')): ?>
     <a href="<?= BASE_PATH ?>/admin/pending_review.php" class="<?= $active === 'pending_review' ? 'active' : '' ?>">
         Şüpheli İçerik
@@ -96,6 +106,11 @@ try {
         <?php endif; ?>
     </a>
 <?php endif; ?>
+    </div>
+    </div>
+    <div class="admin-nav-row">
+    <span class="admin-nav-label">Yönetim</span>
+    <div class="admin-nav-links">
     <?php if (is_admin() || admin_has_perm(null, 'manage_billing') || admin_has_perm(null, 'view_billing_reports')): ?>
     <a href="<?= BASE_PATH ?>/admin/premium_users.php" class="<?= ($active === 'premium' && strpos($_SERVER['REQUEST_URI'], 'premium_settings.php') === false) ? 'active' : '' ?>">Premium Yönetimi</a>
     <?php /* IAP Status nav entry removed; module inactive. Restore when IAP_ENABLED=true. */ ?>
@@ -110,7 +125,19 @@ try {
     <a href="<?= BASE_PATH ?>/admin/announcements.php?action=bulk_optin" class="<?= strpos($_SERVER['REQUEST_URI'], 'announcements.php') !== false && isset($_GET['action']) && $_GET['action'] === 'bulk_optin' ? 'active' : '' ?>">✉️ Bulk Mail</a>
 <?php endif; ?>
     <?php if (is_admin()): ?>
+    <?php if (community_cards_enabled()):
+        $cardReviewPending = (int)$pdo->query("SELECT COUNT(*) FROM community_cards WHERE moderation_status = 'pending'")->fetchColumn(); ?>
+        <a href="<?= BASE_PATH ?>/admin/community_cards.php" class="<?= strpos($path, '/admin/community_cards.php') !== false ? 'active' : '' ?>">Kart inceleme<?php if ($cardReviewPending): ?> <span class="notification-badge"><?= $cardReviewPending ?></span><?php endif; ?></a>
+    <?php endif; ?>
+    <?php if (defters_enabled($pdo)): ?><a href="<?= BASE_PATH ?>/admin/defters.php" class="<?= strpos($path, '/admin/defters.php') !== false ? 'active' : '' ?>">Defterler</a><?php endif; ?>
     <a href="<?= BASE_PATH ?>/admin/logo_decorations.php" class="<?= strpos($path, 'logo_decorations.php') !== false ? 'active' : '' ?>">Logo Süsleri</a>
+    <?php endif; ?>
+    </div>
+    </div>
+    <div class="admin-nav-row">
+    <span class="admin-nav-label">Sistem</span>
+    <div class="admin-nav-links">
+    <?php if (is_admin()): ?>
     <a href="<?= BASE_PATH ?>/admin/index.php?section=maintenance" class="<?= (strpos($_SERVER['REQUEST_URI'], 'section=maintenance') !== false) ? 'active' : '' ?>">⚠️ Bakım Modu</a>
     <?php endif; ?>
     <!-- dev-only nav removed -->
@@ -125,4 +152,6 @@ try {
     <a href="<?= BASE_PATH ?>/admin/blocked_ips.php" class="<?= strpos($_SERVER['REQUEST_URI'], 'blocked_ips.php') !== false ? 'active' : '' ?>">Engellenen IP'ler</a>
     <a href="<?= BASE_PATH ?>/admin/audit_logs.php" class="<?= strpos($_SERVER['REQUEST_URI'], 'audit_logs.php') !== false ? 'active' : '' ?>">Denetim Kayıtları</a>
 <?php endif; ?>
+    </div>
+    </div>
 </nav>

@@ -157,3 +157,22 @@ check(stripos($preview, 'puan') === false
     && strpos($preview, "['sum']") === false, 'Preview hides option and total points');
 check(strpos($preview, "htmlspecialchars(\$r['out'])") !== false,
     'Preview retains escaped result');
+
+require_once __DIR__ . '/../src/Router.php';
+$router = new \App\Router();
+require __DIR__ . '/../src/routes.php';
+foreach ([
+    '/tahlil/haftaya-nasil-baslarsiniz-karakter-testi-20/20/sonuc?ref=%2Fakis',
+    '/tahlil/haftaya-nasil-baslarsiniz-karakter-testi-20/20/sonuc/?paylas=token',
+] as $uri) {
+    $_SERVER['REQUEST_URI'] = $uri;
+    $match = $router->resolve(dirname(__DIR__));
+    check($match['action'] === 'require'
+        && basename($match['file']) === 'test_result_view.php'
+        && $match['params'] === ['slug' => 'haftaya-nasil-baslarsiniz-karakter-testi-20', 'id' => '20'],
+        "$uri resolves to the tahlil result page");
+}
+$_SERVER['REQUEST_URI'] = '/tahlil/haftaya-nasil-baslarsiniz-karakter-testi-20/20';
+$match = $router->resolve(dirname(__DIR__));
+check($match['action'] === 'require' && basename($match['file']) === 'test_view.php',
+    'Tahlil page route remains unchanged');

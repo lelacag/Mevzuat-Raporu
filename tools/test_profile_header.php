@@ -22,6 +22,7 @@ function following_url($username) { return '/following/' . rawurlencode($usernam
 function followers_url($username) { return '/followers/' . rawurlencode($username); }
 function profile_url($username) { return '/profile/' . rawurlencode($username); }
 function group_url($slug) { return '/group/' . rawurlencode($slug); }
+function defters_enabled($pdo) { return false; }
 function user_content_search_url($username, $view) { return '/search?user=' . rawurlencode($username) . '&view=' . rawurlencode($view); }
 function get_user_avatar_image_url($user, $fallback) { return $fallback; }
 function get_avatar_variant_url($url, $size) { return $url; }
@@ -71,6 +72,7 @@ $avatar_end = strpos($helpers, "if (!function_exists('ensure_user_slug_column'))
 eval('namespace ProfileHeaderTest; ' . substr($helpers, $avatar_start, $avatar_end - $avatar_start));
 
 function render_case($header, $case) {
+    $pdo = null;
     $profile_user_id = 6;
     $profile_user = [
         'id' => 6, 'username' => 'caglar', 'created_at' => '2026-03-13',

@@ -319,6 +319,7 @@ if (isset($prepare_head_pagination)) {
     $profile_css_ver = file_exists($profile_css_path) ? filemtime($profile_css_path) : time();
     ?>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/main.css?v=<?= $main_css_ver ?>">
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/logo-ticker.css?v=<?= filemtime(__DIR__ . '/../assets/css/logo-ticker.css') ?>">
     <?php if (COMPOSER_CREATE_MENU_ENABLED): ?>
         <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/composer-create-menu.css?v=<?= filemtime(__DIR__ . '/../assets/css/composer-create-menu.css') ?>">
     <?php endif; ?>
@@ -477,7 +478,13 @@ $body_attr = $body_classes ? ' class="' . implode(' ', $body_classes) . '"' : ''
                         <img src="<?= BASE_PATH . $site_logo ?>?v=<?= $site_logo_ver ?>" alt="logo" class="site-logo" width="46" height="38">
                         <span class="logo-text">
                             <span class="site-name"><?= SITE_NAME ?></span>
-                            <span class="logo-version">deneme sürüm 1.05</span>
+                            <span class="logo-version logo-ticker" aria-label="deneme sürümü 1.06, Rahat Sosyal Medya">
+                                <span class="logo-ticker-track" aria-hidden="true">
+                                    <span class="logo-ticker-line">deneme sürümü 1.06</span>
+                                    <span class="logo-ticker-line">Rahat Sosyal Medya</span>
+                                    <span class="logo-ticker-line">deneme sürümü 1.06</span>
+                                </span>
+                            </span>
                         </span>
                     </a>
                     <?php render_logo_decoration($logo_decoration); ?>

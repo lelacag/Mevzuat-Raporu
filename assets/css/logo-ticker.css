@@ -1,0 +1,32 @@
+:is(.logo, .logo-landing) .logo-ticker {
+    display: block;
+    height: 1.3em;
+    overflow: hidden;
+}
+
+:is(.logo, .logo-landing) .logo-ticker-track {
+    display: flex;
+    flex-direction: column;
+    animation: logo-ticker-up 8s ease-in-out infinite;
+}
+
+:is(.logo, .logo-landing) .logo-ticker-line {
+    display: flex;
+    align-items: center;
+    flex: 0 0 1.3em;
+    height: 1.3em;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+@keyframes logo-ticker-up {
+    0%, 43% { transform: translateY(0); }
+    50%, 93% { transform: translateY(-1.3em); }
+    100% { transform: translateY(-2.6em); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(.logo, .logo-landing) .logo-ticker-track {
+        animation: none;
+    }
+}

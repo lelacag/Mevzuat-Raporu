@@ -39,7 +39,8 @@ $pdo->exec("
     INSERT INTO groups_table VALUES(1, 'Public', 'public', 0), (2, 'Private', 'private', 1);
     INSERT INTO group_members VALUES(2, 7);
     INSERT INTO users VALUES(7, 'member', NULL), (8, 'deleted', '2026-12-01');
-    INSERT INTO community_cards VALUES
+    ALTER TABLE community_cards ADD COLUMN moderation_status TEXT DEFAULT 'approved';
+    INSERT INTO community_cards (id, group_id, title, card_type, image_mime) VALUES
         (1, 1, 'Çılgın Türkler', 'book', 'image/jpeg'),
         (2, 2, 'Secret Card', 'book', NULL),
         (3, 1, 'Rating Only', 'film', NULL),

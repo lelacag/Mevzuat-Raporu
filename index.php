@@ -761,7 +761,7 @@ if ($user_id) {
             ?>
                 <span class="tag-item">
                     <?php if ($user_id): ?>
-                        <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="Insert #<?= htmlspecialchars($tag_clean) ?>">+</button>
+                        <button type="submit" class="insert-tag" form="composer-form" name="insert_tag" value="<?= htmlspecialchars($tag_clean) ?>" aria-label="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle" title="#<?= htmlspecialchars($tag_clean) ?> etiketini gönderiye ekle">+</button>
                     <?php endif; ?>
                     <a href="<?= BASE_PATH ?>/ara?tag=<?= urlencode($tag_clean) ?>" class="tag-nav-item" data-tag="<?= htmlspecialchars($tag_clean) ?>">
                         <?= htmlspecialchars($tag_clean) ?>

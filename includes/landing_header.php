@@ -115,6 +115,7 @@ try {
         <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/group_comment.css?v=<?= file_exists($group_comment_css_path) ? filemtime($group_comment_css_path) : time() ?>">
     <?php endif; ?>
     <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/logo-decoration.css?v=<?= filemtime(__DIR__ . '/../assets/css/logo-decoration.css') ?>">
+    <link rel="stylesheet" href="<?= BASE_PATH ?>/assets/css/logo-ticker.css?v=<?= filemtime(__DIR__ . '/../assets/css/logo-ticker.css') ?>">
     <?php if (!empty($extra_head)) { echo $extra_head; } ?>
     <style nonce="<?= htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8') ?>">
         body.page-landing-basic {
@@ -339,7 +340,13 @@ try {
                 <img src="<?= BASE_PATH . $site_logo ?>?v=<?= $site_logo_ver ?>" alt="<?= htmlspecialchars(SITE_NAME, ENT_QUOTES, 'UTF-8') ?> logo" class="site-logo" width="46" height="38">
                 <span class="logo-text">
                     <span class="site-name"><?= htmlspecialchars(SITE_NAME, ENT_QUOTES, 'UTF-8') ?></span>
-                    <span class="logo-version">deneme sürüm 1.05</span>
+                    <span class="logo-version logo-ticker" aria-label="deneme sürümü 1.06, Rahat Sosyal Medya">
+                        <span class="logo-ticker-track" aria-hidden="true">
+                            <span class="logo-ticker-line">deneme sürümü 1.06</span>
+                            <span class="logo-ticker-line">Rahat Sosyal Medya</span>
+                            <span class="logo-ticker-line">deneme sürümü 1.06</span>
+                        </span>
+                    </span>
                 </span>
             </a>
             <?php render_logo_decoration($logo_decoration); ?>

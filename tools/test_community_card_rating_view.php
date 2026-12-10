@@ -29,6 +29,7 @@ function is_admin() { global $case; return $case === 'streaming_admin'; }
 function generate_slug($title) { return strtolower($title); }
 function group_url($slug) { return '/g/' . $slug; }
 function is_user_creation_restricted($user) { return false; }
+function defters_enabled($pdo) { return false; }
 $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pdo->sqliteCreateFunction('UTC_TIMESTAMP', fn() => '2026-12-08 14:00:00');
 $pdo->exec("CREATE TABLE groups_table(id INTEGER, name TEXT, slug TEXT, is_private INTEGER);
@@ -46,7 +47,12 @@ $pdo->exec("CREATE TABLE groups_table(id INTEGER, name TEXT, slug TEXT, is_priva
     INSERT INTO groups_table VALUES(1, 'Film', 'film', 0);
     INSERT INTO group_members VALUES(1, 1);
     INSERT INTO community_card_settings VALUES(1, 'film', 1);
-    INSERT INTO community_cards VALUES(1, 1, 1, 'film', 'Fixture', '{\"kind\":\"Film\",\"year\":\"2021\"}', NULL, '2026-12-01');
+    ALTER TABLE community_cards ADD COLUMN moderation_status TEXT DEFAULT 'approved';
+    ALTER TABLE community_cards ADD COLUMN moderation_reason TEXT;
+    ALTER TABLE community_cards ADD COLUMN reviewed_by INTEGER;
+    ALTER TABLE community_cards ADD COLUMN reviewed_at TEXT;
+    ALTER TABLE community_cards ADD COLUMN revision INTEGER DEFAULT 1;
+    INSERT INTO community_cards (id, group_id, user_id, card_type, title, details, image_mime, created_at) VALUES(1, 1, 1, 'film', 'Fixture', '{\"kind\":\"Film\",\"year\":\"2021\"}', NULL, '2026-12-01');
     INSERT INTO users VALUES(1, 'tester', NULL);");
 if ($case !== 'unrated') {
     $stmt = $pdo->prepare('INSERT INTO community_card_ratings VALUES(1, 1, ?)');

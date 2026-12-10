@@ -90,7 +90,7 @@ $cardPostContent = (string)($_SESSION['community_card_draft'] ?? '');
 $cardPostReview = false;
 $cardPostPreview = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['insert_type']) || isset($_POST['preview']))) {
-    if (!$card || !$viewer || empty($group['card_member']) || empty($group['cards_enabled'])) {
+    if (!$card || $card['moderation_status'] === 'rejected' || !$viewer || empty($group['card_member']) || empty($group['cards_enabled'])) {
         http_response_code(403);
         exit('Bu işlem için kartları etkin bir topluluğun üyesi olmalısınız.');
     }
@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['insert_type']) || is
     }
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, ['create_card', 'rate', 'remove_rating'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, ['create_card', 'rate', 'remove_rating', 'resubmit'], true)) {
     if (!$group || empty($group['card_member']) || empty($group['cards_enabled'])) {
         http_response_code(403);
         exit('Bu işlem için kartları etkin bir topluluğun üyesi olmalısınız.');
@@ -128,6 +128,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, ['create_card', '
             $cardId = (int)$pdo->lastInsertId();
         } elseif (!$card) {
             throw new InvalidArgumentException('Kart bulunamadı.');
+        } elseif ($action === 'resubmit') {
+            if (is_user_creation_restricted($viewer)) throw new InvalidArgumentException('Şu anda kart gönderemezsiniz.');
+            $photo = community_card_prepare_photo($_FILES['photo'] ?? []);
+            community_card_moderate($pdo, $cardId, (int)$viewer, (int)($_POST['revision'] ?? 0), 'resubmit', $_POST, false, $photo);
+        } elseif ($card['moderation_status'] === 'rejected' && $action !== 'remove_rating') {
+            throw new InvalidArgumentException('Reddedilen kart puanlanamaz.');
         } elseif ($action === 'rate') {
             $rawScore = (string)($_POST['score'] ?? '');
             if (!ctype_digit($rawScore)) {
@@ -135,11 +141,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, ['create_card', '
             }
             community_card_set_rating($pdo, $cardId, (int)$viewer, (int)$rawScore);
         } else {
-            $stmt = $pdo->prepare('DELETE FROM community_card_ratings WHERE card_id = ? AND user_id = ?');
-            $stmt->execute([$cardId, $viewer]);
+            community_card_remove_rating($pdo, $cardId, (int)$viewer);
         }
-        $_SESSION['flash'] = 'İşlem kaydedildi.';
-        $redirectCardTitle = $action === 'create_card' ? $title : $card['title'];
+        $_SESSION['flash'] = in_array($action, ['create_card', 'resubmit'], true)
+            ? 'Kart yayınlandı ve yönetici incelemesine gönderildi.' : 'İşlem kaydedildi.';
+        $redirectCardTitle = in_array($action, ['create_card', 'resubmit'], true) ? (string)$_POST['title'] : $card['title'];
         header('Location: ' . community_cards_url($group['slug'], $redirectCardTitle));
         exit;
     } catch (InvalidArgumentException $e) {
@@ -175,6 +181,7 @@ if ($card && $card['card_type'] === 'film') {
     </header>
     <?php if ($error !== ''): ?><div class="community-cards-alert community-cards-alert-error" role="alert"><?= $e($error) ?></div><?php endif; ?>
     <?php if (isset($_SESSION['flash'])): ?><div class="community-cards-alert" role="status"><?= $e($_SESSION['flash']) ?></div><?php unset($_SESSION['flash']); endif; ?>
+    <?php require __DIR__ . '/templates/community-card-submissions.php'; ?>
     <?php if (!$group): ?>
         <section class="community-cards-panel">
         <h2>Topluluk seç</h2>
@@ -203,7 +210,7 @@ if ($card && $card['card_type'] === 'film') {
         $term = trim((string)($_GET['q'] ?? ''));
         $cards = [];
         if ($term !== '') {
-            $stmt = $pdo->prepare('SELECT id, title, card_type, image_mime FROM community_cards WHERE group_id = ? AND title LIKE ? ORDER BY title LIMIT 100');
+            $stmt = $pdo->prepare("SELECT id, title, card_type, image_mime FROM community_cards WHERE group_id = ? AND moderation_status <> 'rejected' AND title LIKE ? ORDER BY title LIMIT 100");
             $stmt->execute([$groupId, '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term) . '%']);
             $cards = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
@@ -242,7 +249,11 @@ if ($card && $card['card_type'] === 'film') {
         <?php endif; ?>
     <?php else: ?>
         <article class="community-cards-panel community-cards-detail">
-            <h2><?= $e($card['title']) ?></h2>
+            <div class="community-cards-detail-heading">
+                <h2><?= $e($card['title']) ?></h2>
+                <?php if ($admin): ?><a class="community-cards-edit" href="<?= $e(BASE_PATH . '/admin/community_cards.php?id=' . $cardId) ?>"><svg width="14" height="14" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/community-cards.svg?v=<?= filemtime(__DIR__ . '/assets/icons/community-cards.svg') ?>#pencil"></use></svg>Düzenle</a><?php endif; ?>
+            </div>
+            <?php require __DIR__ . '/templates/community-card-moderation.php'; ?>
             <p><a href="<?= $e(community_card_tag_url($card)) ?>">#<?= $e(community_card_tag($card['title'], $cardId)) ?></a></p>
             <p><?= $e(community_card_types()[$card['card_type']] ?? $card['card_type']) ?></p>
             <?php if ($card['image_mime']): ?><img class="community-cards-image" src="<?= $e(community_card_image_url($cardId)) ?>" alt="" width="160"><?php endif; ?>
@@ -259,13 +270,14 @@ if ($card && $card['card_type'] === 'film') {
                 $map = $lat !== '' && $lon !== '' ? 'https://www.openstreetmap.org/?mlat=' . rawurlencode($lat) . '&mlon=' . rawurlencode($lon) . '#map=16/' . rawurlencode($lat) . '/' . rawurlencode($lon) : 'https://www.openstreetmap.org/search?query=' . rawurlencode($address); ?>
                 <p><a href="<?= $e($map) ?>">Haritada aç</a></p>
             <?php endif; ?>
+            <?php require __DIR__ . '/templates/defter-card-status.php'; ?>
             <section class="community-cards-rating-block" aria-label="Puanlar">
                 <p class="community-cards-rating-summary">Topluluk puanı:
                     <?php if ($card['rating_count']): ?>
                         <?= $e(number_format((float)$card['avg_score'] / 2, 1, ',', '.')) ?> / 5
                     <?php else: ?>Henüz puan yok<?php endif; ?> · <?= (int)$card['rating_count'] ?> değerlendirme
                 </p>
-            <?php if ($viewer && !empty($group['card_member']) && !empty($group['cards_enabled'])):
+            <?php if ($card['moderation_status'] !== 'rejected' && $viewer && !empty($group['card_member']) && !empty($group['cards_enabled'])):
                 $stmt = $pdo->prepare('SELECT score FROM community_card_ratings WHERE card_id = ? AND user_id = ?');
                 $stmt->execute([$cardId, $viewer]);
                 $score = $stmt->fetchColumn(); ?>
@@ -284,11 +296,12 @@ if ($card && $card['card_type'] === 'film') {
                     <p class="community-cards-rating-note community-cards-rating-legacy">Önceki yarım puanın korunuyor. Yeni puanını 0–5 arasında seçebilirsin.</p>
                 <?php endif; ?>
                 <p id="card-rating-help" class="community-cards-rating-note community-cards-rating-legacy">Puan seçince kaydedilir.</p>
+                <?php if ($score !== false): ?><button type="submit" name="action" value="remove_rating">Puanımı kaldır</button><?php endif; ?>
             </form>
             <?php endif; ?>
             </section>
         </article>
-        <?php if ($viewer && !empty($group['card_member']) && !empty($group['cards_enabled'])): ?>
+        <?php if ($card['moderation_status'] !== 'rejected' && $viewer && !empty($group['card_member']) && !empty($group['cards_enabled'])): ?>
             <section class="community-cards-panel">
             <h2>Kartlı gönderi paylaş</h2>
             <form class="post-form community-card-composer" id="composer-form" method="POST" action="<?= $e(group_url($group['slug'])) ?>">

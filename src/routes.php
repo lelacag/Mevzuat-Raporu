@@ -37,12 +37,11 @@ $router->map('/akis', 'index.php');
 $router->map('/akis/kuyruk', 'index.php');
 $router->map('/landing', 'landing.php');
 $router->map('/landing.php', 'landing.php');
-$router->map('/accessibility.php', 'accessibility.php');
-$router->map('/captcha_audio.php', 'captcha_audio.php');
 $router->map('/giris', 'login.php');
 $router->map('/kayit', 'register.php');
 $router->map('/cikis', 'logout.php');
 $router->map('/topluluklar', 'groups.php');
+$router->map('/defterler', 'defters.php');
 $router->map('/topluluk-kartlari', 'community_cards.php');
 $router->pattern('#^/topluluk-kartlari/gorsel/([0-9]+)/?$#', 'community_card_image.php', [1 => 'id']);
 $router->pattern('#^/topluluk-kartlari/([a-z0-9_-]+)/([a-z0-9_-]+)/?$#i', 'community_cards.php', [1 => 'group_slug', 2 => 'card_slug']);
@@ -148,7 +147,6 @@ $router->pattern('#^/([^/]+)/p/([0-9]+)/?$#', 'post.php', [1 => 'username', 2 =>
 $router->pattern('#^/etkinlik/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'event_view.php', [1 => 'slug', 2 => 'id']);
 $router->pattern('#^/event_view\.php$#', 'event_view.php', []);
 $router->pattern('#^/katilimcilar/([a-zA-Z0-9_-]+)/([0-9]+)/?$#', 'event_attendees.php', [1 => 'slug', 2 => 'id']);
-$router->pattern('#^/event_attendees\.php$#', 'event_attendees.php', []);
 
 // Polls: /anket/olustur (create), /anket/duzenle/{id} (edit), /anket/{slug}/{id} (view)
 $router->pattern('#^/anket/duzenle/([0-9]+)/?$#', 'poll.php', [1 => 'edit']);
