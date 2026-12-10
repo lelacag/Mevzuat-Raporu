@@ -12,6 +12,8 @@ if (PHP_SAPI !== 'cli') {
 define('BASE_PATH', '/app');
 define('SITE_URL', 'https://share.example');
 define('USE_CLEAN_URLS', true);
+putenv('COMMUNITY_CARDS_ENABLED=0');
+require_once __DIR__ . '/../modules/community_cards.php';
 
 $GLOBALS['viewer'] = null;
 $GLOBALS['clean_urls'] = true;
@@ -110,7 +112,7 @@ function post_card(array $overrides = []): string {
     return ob_get_clean();
 }
 
-function group_card(array $overrides = []): string {
+function group_card(array $overrides = [], bool $hide_community_card_preview = false): string {
     $gp = array_replace([
         'id' => 20, 'user_id' => 7, 'username' => 'Author', 'slug' => 'film',
         'group_name' => 'Film', 'content' => 'Group post',
@@ -124,6 +126,13 @@ function group_card(array $overrides = []): string {
     require __DIR__ . '/../templates/group-post-card.php';
     return ob_get_clean();
 }
+
+$review = group_card(['card_is_review' => 1, 'card_review_score' => 9, 'test' => null], true);
+check(str_contains($review, 'community-rating-icons') && str_contains($review, '4,5 / 5'), 'Card reviews show the author’s current legacy half-point rating');
+check(str_contains($review, 'class="community-card-review-label">Değerlendirme</span>') && str_contains($review, 'class="community-card-review-score"') && str_contains($review, 'aria-label="Yazarın değerlendirmesi"'), 'Review label and author rating have separate, accessible layout hooks');
+$unrated = group_card(['card_is_review' => 1, 'card_review_score' => null, 'test' => null], true);
+check(str_contains($unrated, 'Puan verilmedi') && !str_contains($unrated, 'community-rating-icons'), 'Unrated card reviews do not imply a rating');
+check(!str_contains(group_card(['card_is_review' => 0, 'test' => null], true), 'community-card-review-rating'), 'Ordinary card posts are not presented as reviews');
 
 function event_feed_card(array $overrides = []): string {
     $item = ['data' => array_replace([

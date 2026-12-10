@@ -51,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_delete'])) {
     
     try {
         $pdo->beginTransaction();
+        community_cards_delete_group($pdo, $group_id);
         
         // Delete all group post likes
         $stmt = $pdo->prepare("DELETE gpl FROM group_post_likes gpl 

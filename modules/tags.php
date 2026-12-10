@@ -30,6 +30,10 @@ if (!function_exists('record_tag_click')) {
 function record_tag_click($tag) {
     $t = normalize_tag($tag);
     if ($t === '') return;
+    if (function_exists('community_card_search') && community_cards_enabled()
+        && community_card_search(db_connect(), $t, null, true, true)) {
+        return;
+    }
     ensure_tag_clicks_table();
     try {
         query("INSERT INTO tag_clicks (tag, click_count) VALUES (?, 1)
@@ -65,6 +69,10 @@ function get_top_tags($limit = 10) {
         $stmt->execute();
         $postRows = array_merge($postRows, $stmt->fetchAll(PDO::FETCH_ASSOC));
     } catch (Exception $e) { }
+
+    if (function_exists('community_card_tag_activity')) {
+        $postRows = array_merge($postRows, community_card_tag_activity($pdo));
+    }
 
     $postCounts = [];
     foreach ($postRows as $r) {
@@ -112,6 +120,9 @@ function get_trending_tags_for_group($group_id, $limit = 10) {
             FROM group_posts gp WHERE gp.group_id = ? ORDER BY gp.created_at DESC LIMIT 1000");
         $stmt->execute([$group_id]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (function_exists('community_card_tag_activity')) {
+            $rows = array_merge($rows, community_card_tag_activity($pdo, (int)$group_id));
+        }
 
         $acc = [];
         foreach ($rows as $p) {
@@ -145,6 +156,9 @@ function get_trending_tags_for_group($group_id, $limit = 10) {
             return $b['relevance_score'] <=> $a['relevance_score'];
         });
         return array_slice($rows, 0, $limit);
-    } catch (Exception $e) { return []; }
+    } catch (Exception $e) {
+        error_log('Group trending tags: ' . $e->getMessage());
+        return [];
+    }
 }
 } // end guard

@@ -2,6 +2,7 @@
 $composer_create_menu_urls = $composer_create_menu_urls ?? [];
 $composer_create_menu_restricted = $composer_create_menu_restricted ?? false;
 $composer_create_menu_enabled = $composer_create_menu_enabled ?? COMPOSER_CREATE_MENU_ENABLED;
+$composer_card_action = $composer_card_action ?? null;
 $composer_create_menu_items = [
     'poll' => 'Anket',
     'quiz' => 'Tahlil',
@@ -17,6 +18,9 @@ $composer_icon_version = filemtime(__DIR__ . '/../assets/icons/composer.svg');
             <a href="<?= htmlspecialchars($composer_create_menu_urls[$icon], ENT_QUOTES, 'UTF-8') ?>" class="btn-small composer-tool" title="<?= $label ?>" aria-label="<?= $label ?>"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg?v=<?= $composer_icon_version ?>#<?= $icon ?>"></use></svg></a>
         <?php endif; ?>
     <?php endforeach; ?>
+    <?php if ($composer_card_action !== null): ?>
+        <button type="submit" name="select_card" value="1" formaction="<?= htmlspecialchars($composer_card_action, ENT_QUOTES, 'UTF-8') ?>" class="btn-small composer-tool" title="Kart ekle" aria-label="Kart ekle"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg?v=<?= $composer_icon_version ?>#card"></use></svg></button>
+    <?php endif; ?>
 <?php else: ?>
     <details class="composer-create-menu">
         <summary class="btn-small composer-tool" title="İçerik oluştur" aria-label="İçerik oluştur">
@@ -36,6 +40,12 @@ $composer_icon_version = filemtime(__DIR__ . '/../assets/icons/composer.svg');
                     </a>
                 <?php endif; ?>
             <?php endforeach; ?>
+            <?php if ($composer_card_action !== null): ?>
+                <button type="submit" name="select_card" value="1" formaction="<?= htmlspecialchars($composer_card_action, ENT_QUOTES, 'UTF-8') ?>" class="composer-create-menu-item">
+                    <svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg?v=<?= $composer_icon_version ?>#card"></use></svg>
+                    <span>Kart ekle</span>
+                </button>
+            <?php endif; ?>
         </div>
     </details>
 <?php endif; ?>

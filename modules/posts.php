@@ -861,6 +861,10 @@ if (!function_exists('get_trending_tags')) {
                 error_log("get_trending_tags group posts query failed: " . $e->getMessage());
             }
 
+            if (function_exists('community_card_tag_activity')) {
+                $posts = array_merge($posts, community_card_tag_activity($pdo, null, gmdate('Y-m-d H:i:s', time() - 30 * 86400)));
+            }
+
             $acc = [];
             foreach ($posts as $p) {
                 $content = $p['content'] ?? '';

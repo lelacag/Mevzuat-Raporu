@@ -28,3 +28,153 @@
     .post-card .share-menu .share-menu-action,
     .post-card .reshare-menu .reshare-menu-item{min-height:44px;box-sizing:border-box}
 }
+
+.post-card .community-card-preview{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    box-sizing:border-box;
+    width:calc(100% - 24px);
+    max-width:560px;
+    margin:8px 12px 12px;
+    padding:12px;
+    border:1px solid #dfe7d9;
+    border-radius:10px;
+    background:linear-gradient(135deg,#fff 0%,#f6faf3 100%);
+}
+.community-card-preview-media{
+    display:block;
+    flex:0 0 84px;
+    width:84px;
+    height:116px;
+    overflow:hidden;
+    border-radius:7px;
+    background:#edf2e8;
+}
+.community-card-preview-image{
+    display:block;
+    width:100%;
+    height:100%!important;
+    object-fit:cover;
+}
+.community-card-preview-body{
+    display:flex;
+    flex:1;
+    flex-direction:column;
+    align-items:flex-start;
+    justify-content:center;
+    gap:5px;
+    min-width:0;
+}
+.community-card-preview-type{
+    display:inline-flex;
+    align-items:center;
+    min-height:22px;
+    padding:2px 9px;
+    border-radius:999px;
+    background:#e9f2e4;
+    color:#35612b;
+    font-size:11px;
+    font-weight:700;
+    line-height:1.3;
+}
+.community-card-preview-title{
+    margin:0;
+    color:#23352c;
+    font-size:16px;
+    font-weight:700;
+    line-height:1.3;
+    overflow-wrap:anywhere;
+}
+.community-card-preview-details{
+    margin:0;
+    color:#606b5e;
+    font-size:13px;
+    line-height:1.4;
+    overflow-wrap:anywhere;
+}
+.community-card-preview-rating{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:3px 7px;
+    color:#665b43;
+    font-size:12px;
+    line-height:1.4;
+}
+.community-card-preview-rating .community-rating-icons,
+.community-card-review-score .community-rating-icons{
+    display:inline-flex;
+    align-items:center;
+    gap:1px;
+    color:#b7791f;
+}
+.community-card-preview-rating .community-rating-icons svg,
+.community-card-review-score .community-rating-icons svg{
+    width:14px;
+    height:14px;
+}
+.community-card-preview-rating strong{
+    color:#344a30;
+    font-variant-numeric:tabular-nums;
+}
+.community-card-preview-link{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    margin-top:3px;
+    color:#286225;
+    font-size:12px;
+    font-weight:700;
+    text-decoration:none;
+}
+.community-card-preview-link:hover,
+.community-card-preview-link:focus-visible{
+    color:#17491d;
+    text-decoration:underline;
+}
+.community-card-review-rating{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px 10px;
+    margin:8px 12px;
+    color:#555;
+    font-size:12px;
+    line-height:1.4;
+}
+.community-card-review-label{
+    padding:3px 8px;
+    border:1px solid #e2e2e2;
+    border-radius:4px;
+    background:#f5f5f5;
+    color:#444;
+    font-size:11px;
+    font-weight:600;
+}
+.community-card-review-score{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+}
+.community-card-review-score strong{
+    color:#333;
+    font-size:12px;
+    font-weight:600;
+    font-variant-numeric:tabular-nums;
+}
+@media (max-width:480px){
+    .post-card .community-card-preview{
+        gap:10px;
+        margin-top:8px;
+        padding:10px;
+    }
+    .community-card-preview-media{
+        flex-basis:72px;
+        width:72px;
+        height:102px;
+    }
+    .community-card-preview-title{
+        font-size:15px;
+    }
+}

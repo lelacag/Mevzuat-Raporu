@@ -151,6 +151,16 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$skip_create && isset($_POST['action']) && $_POST['action'] === 'create_post') {
         $content = trim($_POST['content'] ?? '');
+        $card_id = community_cards_enabled() ? (int)($_POST['community_card_id'] ?? 0) : 0;
+        if ($card_id) {
+            $selected_card = community_card_get($pdo, $card_id, (int)$user_id, is_admin());
+            $card_group = community_card_group($pdo, (int)$group['id'], (int)$user_id, is_admin());
+            if (!$selected_card || (int)$selected_card['group_id'] !== (int)$group['id']
+                || empty($card_group['cards_enabled'])) {
+                $preview_error = 'Kart bu toplulukta paylaşılamıyor.';
+                $skip_create = true;
+            }
+        }
         if (trim($content) === '') {
             $content = get_draft($user_id);
         }
@@ -196,6 +206,9 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $skip_create = true;
             } else {
                 // Censor bad words
+                if ($card_id && isset($_POST['card_review']) && isset($_POST['card_spoiler'])) {
+                    $content = "[spoiler=Spoiler]\n" . $content . "\n[/spoiler]";
+                }
                 $censored = censor_bad_words($content);
                 $filtered_content = $censored['clean'];
                 if (mention_resolution_enabled()) {
@@ -205,7 +218,7 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $mentions = null;
                 }
                 try {
-                    if ($mentions !== null) {
+                    if ($mentions !== null || $card_id) {
                         $pdo->beginTransaction();
                     }
                     $stmt = $pdo->prepare("
@@ -214,13 +227,17 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     ");
                     $stmt->execute([$group['id'], $user_id, $filtered_content, $scheduled_at_sql]);
                     $newPostId = (int)$pdo->lastInsertId();
+                    if ($card_id) {
+                        $card_link = $pdo->prepare('INSERT INTO community_card_posts (post_id, card_id, is_review) VALUES (?, ?, ?)');
+                        $card_link->execute([$newPostId, $card_id, isset($_POST['card_review']) ? 1 : 0]);
+                    }
                     if ($mentions !== null) {
                         save_mention_resolution($pdo, 'group_post', $newPostId, $filtered_content, $mentions);
                         if ($scheduled_at_sql !== null) {
                             queue_mention_delivery($pdo, 'group_post', $newPostId);
                         }
-                        $pdo->commit();
                     }
+                    if ($pdo->inTransaction()) $pdo->commit();
                 } catch (Throwable $e) {
                     if ($pdo->inTransaction()) {
                         $pdo->rollBack();
@@ -241,6 +258,7 @@ if ($user_id && $is_member && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 enqueue_group_post_emails($newPostId);
                 save_draft($user_id, '');
+                if ($card_id) unset($_SESSION['community_card_draft']);
                 $_SESSION['flash'] = (!empty($scheduled_at_sql) ? 'Gönderi zamanlandı' : 'Gönderi paylaşıldı');
                 header('Location: ' . BASE_PATH . '/g/' . urlencode($slug));
                 exit;
@@ -482,6 +500,12 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
         <?php endif; ?>
 
         <?php if ($is_member && $can_view): ?>
+        <?php if (community_cards_enabled()):
+            $card_group = community_card_group($pdo, (int)$group['id'], (int)$user_id, is_admin());
+            if (!empty($card_group['cards_enabled'])): ?>
+                <p><a href="<?= htmlspecialchars(community_cards_url($group['slug']), ENT_QUOTES, 'UTF-8') ?>">Topluluk kartlarını görüntüle veya kart ekle</a></p>
+            <?php endif;
+        endif; ?>
         <!-- Post Form -->
         <div class="post-form-container">
             <?php $group_trending = get_trending_tags_for_group($group['id'], 8);
@@ -514,6 +538,12 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
             <form method="POST" class="post-form" id="composer-form">
                 <input type="hidden" name="action" value="create_post">
                 <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
+                <?php if (!empty($selected_card) && (int)$selected_card['group_id'] === (int)$group['id']): ?>
+                    <input type="hidden" name="community_card_id" value="<?= (int)$selected_card['id'] ?>">
+                    <?php if (isset($_POST['card_review'])): ?><input type="hidden" name="card_review" value="1"><?php endif; ?>
+                    <?php if (isset($_POST['card_spoiler'])): ?><input type="hidden" name="card_spoiler" value="1"><?php endif; ?>
+                    <p>Kart: <?= htmlspecialchars($selected_card['title'], ENT_QUOTES, 'UTF-8') ?></p>
+                <?php endif; ?>
                 <?php
                     $group_post_limit = function_exists('get_user_post_limit') ? get_user_post_limit($user_id) : MAX_POST_LENGTH;
                     $group_textarea_attrs = $group_post_limit > 0 ? ' maxlength="' . (int)$group_post_limit . '"' : '';
@@ -548,6 +578,8 @@ if ($user_id && !empty($group['is_private']) && !$is_member) {
                                 'journal' => BASE_PATH . '/gunluk/olustur?slug=' . urlencode($slug),
                             ];
                             $composer_create_menu_restricted = is_user_creation_restricted($user_id);
+                            $composer_card_action = community_cards_enabled() && !empty($card_group['cards_enabled'])
+                                ? community_cards_url($group['slug']) : null;
                             include __DIR__ . '/templates/composer-content-menu.php';
                         ?>
                         <?php if (!is_user_creation_restricted($user_id)): ?>

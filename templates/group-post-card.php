@@ -75,6 +75,18 @@ $poster = $card_author['user'];
         </div>
     </div>
     
+    <?php if (!empty($gp['card_is_review'])): ?>
+        <div class="community-card-review-rating" role="group" aria-label="Yazarın değerlendirmesi">
+            <span class="community-card-review-label">Değerlendirme</span>
+            <span class="community-card-review-score">
+                <?php if ($gp['card_review_score'] !== null): ?>
+                    <?= community_card_rating_icons((int)$gp['card_review_score'] / 2) ?>
+                    <strong><?= htmlspecialchars(number_format((int)$gp['card_review_score'] / 2, 1, ',', '.'), ENT_QUOTES, 'UTF-8') ?> / 5</strong>
+                <?php else: ?>Puan verilmedi<?php endif; ?>
+            </span>
+        </div>
+    <?php endif; ?>
+
     <!-- Post Content — skip when poll/test/article present (their blocks render it) -->
     <?php if (!empty($gp['article'])): ?>
         <?php $article = $gp['article']; require __DIR__ . '/article-block.php'; ?>
@@ -83,6 +95,10 @@ $poster = $card_author['user'];
         <?php $gp_mentions = function_exists('content_mention_resolution') ? content_mention_resolution('group_post', $gp['id'], $gp['content'] ?? '') : null; ?>
         <?= function_exists('render_rich_text') ? render_rich_text($gp['content'] ?? '', $gp_mentions) : nl2br(linkify_mentions($gp['content'] ?? '', $gp_mentions)) ?>
     </div>
+    <?php endif; ?>
+
+    <?php if (empty($hide_community_card_preview)): ?>
+        <?php $communityPostId = (int)$gp['id']; require __DIR__ . '/community-card-preview.php'; ?>
     <?php endif; ?>
 
     <?php if (!empty($gp['poll'])): ?>

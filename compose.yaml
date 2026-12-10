@@ -1,0 +1,42 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:80"
+    env_file:
+      - .env.docker
+    environment:
+      ENV_FILE: /dev/null
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - app-tmp:/var/www/html/tmp
+      - app-uploads:/var/www/html/uploads
+      - app-users:/var/www/html/users
+      - app-asset-uploads:/var/www/html/assets/uploads
+
+  db:
+    image: mariadb:10.11
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:?Set DB_NAME in .env.docker}
+      MARIADB_USER: ${DB_USER:?Set DB_USER in .env.docker}
+      MARIADB_PASSWORD: ${DB_PASS:?Set DB_PASS in .env.docker}
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./database_schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+
+volumes:
+  db-data:
+  app-tmp:
+  app-uploads:
+  app-users:
+  app-asset-uploads:

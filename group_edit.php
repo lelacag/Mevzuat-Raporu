@@ -50,6 +50,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     
     $action = $_POST['action'] ?? 'save';
+    if ($action === 'save_community_cards' && community_cards_enabled()) {
+        $type = (string)($_POST['card_type'] ?? '');
+        if (!isset(community_card_types()[$type])) {
+            $_SESSION['flash_error'] = 'Geçersiz kart türü.';
+        } else {
+            try {
+                $stmt = $pdo->prepare('INSERT INTO community_card_settings (group_id, card_type, enabled) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE card_type = VALUES(card_type), enabled = VALUES(enabled)');
+                $stmt->execute([(int)$group['id'], $type, isset($_POST['cards_enabled']) ? 1 : 0]);
+                $_SESSION['flash'] = 'Kart ayarları kaydedildi.';
+            } catch (Throwable $e) {
+                error_log('Community card settings: ' . $e->getMessage());
+                $_SESSION['flash_error'] = 'Kart ayarları kaydedilemedi.';
+            }
+        }
+        header('Location: ' . group_edit_url($slug) . '?tab=settings');
+        exit;
+    }
     if ($action === 'approve_request' || $action === 'reject_request') {
         $rid = intval($_POST['request_id'] ?? 0);
         try {
@@ -238,6 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Delete group and related data
         try {
             $pdo->beginTransaction();
+            community_cards_delete_group($pdo, (int)$group['id']);
             $stmt = $pdo->prepare("DELETE gpl FROM group_post_likes gpl INNER JOIN group_posts gp ON gpl.post_id = gp.id WHERE gp.group_id = ?");
             $stmt->execute([$group['id']]);
             $stmt = $pdo->prepare("DELETE gpc FROM group_post_comments gpc INNER JOIN group_posts gp ON gpc.post_id = gp.id WHERE gp.group_id = ?");
@@ -613,6 +632,28 @@ if (!in_array($active_tab, ['settings', 'applications', 'members'])) $active_tab
                     <a href="<?= htmlspecialchars(group_url($slug), ENT_QUOTES, 'UTF-8') ?>" class="profile-settings-secondary">Vazgeç</a>
                 </div>
             </form>
+            <?php if (community_cards_enabled()):
+                $card_settings_stmt = $pdo->prepare('SELECT card_type, enabled FROM community_card_settings WHERE group_id = ?');
+                $card_settings_stmt->execute([(int)$group['id']]);
+                $card_settings = $card_settings_stmt->fetch() ?: [];
+            ?>
+            <form method="POST" action="<?= htmlspecialchars($edit_url . '?tab=settings', ENT_QUOTES, 'UTF-8') ?>" class="profile-settings-form">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_community_cards">
+                <section class="settings-card">
+                    <h2 class="settings-card-title">Topluluk kartları</h2>
+                    <label class="checkbox-row"><input type="checkbox" name="cards_enabled" value="1" <?= !empty($card_settings['enabled']) ? 'checked' : '' ?>> Kartları etkinleştir</label>
+                    <label for="card_type">Kart türü</label>
+                    <select id="card_type" name="card_type">
+                        <?php foreach (community_card_types() as $type => $label): ?>
+                            <option value="<?= htmlspecialchars($type, ENT_QUOTES, 'UTF-8') ?>" <?= ($card_settings['card_type'] ?? '') === $type ? 'selected' : '' ?>><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="hint">Tür değiştirilirse mevcut kartlar korunur; yeni kartlar seçilen türde oluşturulur.</p>
+                    <button type="submit" class="profile-settings-primary">Kart ayarlarını kaydet</button>
+                </section>
+            </form>
+            <?php endif; ?>
         <?php endif; ?>
 
         <!-- TAB: Applications -->

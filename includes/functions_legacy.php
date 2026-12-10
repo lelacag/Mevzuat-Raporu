@@ -2570,11 +2570,8 @@ function insert_tag_into_text($draft, $tag_text) {
  * Insert a type snippet (spoiler/link/code) into a draft or append it
  * (keeps server-side insert helpers working without JS)
  */
-if (!function_exists('insert_type_or_append_to_draft')) {
-function insert_type_or_append_to_draft($user_id, $insert_type, $fields = []) {
-    if (!$user_id) return false;
-    $draft = isset($fields['content']) ? (string)$fields['content'] : get_draft($user_id);
-
+if (!function_exists('insert_type_into_text')) {
+function insert_type_into_text($draft, $insert_type, $fields = []) {
     if ($insert_type === 'spoiler') {
         $label = 'Ekstra';
         $inner = trim($fields['spoiler_text'] ?? 'Gizli içerik');
@@ -2591,7 +2588,15 @@ function insert_type_or_append_to_draft($user_id, $insert_type, $fields = []) {
         $draft .= " [link url=\"" . $url . "\"]" . $text . "[/link] ";
     }
 
-    save_draft($user_id, $draft);
+    return $draft;
+}
+}
+
+if (!function_exists('insert_type_or_append_to_draft')) {
+function insert_type_or_append_to_draft($user_id, $insert_type, $fields = []) {
+    if (!$user_id) return false;
+    $draft = isset($fields['content']) ? (string)$fields['content'] : get_draft($user_id);
+    save_draft($user_id, insert_type_into_text($draft, $insert_type, $fields));
     return true;
 }
 } // end guard: insert_type_or_append_to_draft

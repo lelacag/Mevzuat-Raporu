@@ -68,6 +68,52 @@ Paylaşım, gruplar, etkinlikler, takip sistemi ve bildirimlerle güncellenen bi
 
 ---
 
+## Docker ile yerel geliştirme
+
+Docker Engine ve Compose eklentisi gerekir. Bu kurulum yalnızca yerel geliştirme
+içindir; canlı sunucuya, canlı ortama veya üretim veritabanına bağlamayın.
+
+1. Yerel yapılandırmayı oluşturun:
+
+   ```bash
+   cp .env.docker.example .env.docker
+   ```
+
+   `.env.docker` içinde `DB_PASS` ve üç anahtar için ayrı rastgele değerler
+   oluşturun. `DB_PASS` ve `URL_SESSION_SECRET` için `openssl rand -hex 32`;
+   `APP_ENC_KEY` ve `APP_SIGN_KEY` için ayrı ayrı `openssl rand -base64 32`
+   kullanabilirsiniz. `DB_HOST=db` ve `SITE_URL=http://localhost:8080` kalmalıdır.
+   Bu dosya gizlidir ve Git'e eklenmemelidir.
+2. Başlatın:
+
+   ```bash
+   docker compose --env-file .env.docker up --build -d
+   ```
+
+   [http://localhost:8080](http://localhost:8080) adresini açın.
+   `curl http://localhost:8080/health.php` başarılı veritabanı bağlantısında
+   `GOOD` döndürmelidir.
+3. Günlükler için `docker compose --env-file .env.docker logs`; durdurmak için
+   `docker compose --env-file .env.docker down` kullanın. Kod değişiklikleri
+   imaja kopyalanır; yeniden uygulamak için ikinci adımdaki komutu çalıştırın.
+
+MariaDB, `database_schema.sql` dosyasını **yalnızca yeni bir veri biriminin ilk
+başlatılmasında** içe aktarır. Başlatma başarısızsa günlükleri inceleyin; mevcut
+bir veritabanı birimine şema veya değiştirilmiş veritabanı kimlik bilgileri
+otomatik olarak yeniden uygulanmaz. Veritabanı,
+yüklemeler ve `tmp/` ayrı kalıcı Docker birimlerinde tutulur; `down` bunları
+silmez. Birimleri silmek verileri kalıcı olarak siler. Başlangıç şeması kayıt,
+rol veya yönetici hesabı içermez; tüm özellikler boş veritabanında doğrulanmış
+değildir.
+
+E-posta varsayılan olarak kapalıdır. Bu imaj PHPMailer/Stripe SDK, Java/Zemberek,
+ClamAV veya espeak-ng içermez; bunlara bağlı e-posta, ödeme, dil araçları,
+virüs taraması gerektiren yüklemeler ve sesli CAPTCHA gibi özellikler ayrıca
+kurulum gerektirir. İmaj üretim dağıtımı, HTTPS, arka plan işleri veya yedekleme
+için yapılandırılmamıştır.
+
+---
+
 ## Hızlı başlangıç
 
 ### 1) Depoyu alın
@@ -91,9 +137,26 @@ cp .env.example .env
 
 ### 3) Veritabanı
 
-1. MySQL / MariaDB’de bir veritabanı oluşturun.
-2. Şema dosyanız varsa içe aktarın (geçmiş sürümlerde `database_schema.sql` kullanıldı).
-3. PHP-FPM / Apache-Nginx vhost’unun proje kökünü gösterdiğinden emin olun.
+1. MariaDB'de yeni ve boş bir veritabanı oluşturun ve şemayı içe aktarın:
+
+   ```bash
+   mysql -u root -p -e "CREATE DATABASE mevzuat_dev CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   mysql -u root -p mevzuat_dev < database_schema.sql
+   ```
+
+   Bağlantı için `.env` içindeki `DB_NAME`, `DB_USER` ve `DB_PASS` değerlerini
+   kendi geliştirme veritabanınıza göre ayarlayın.
+2. [`database_schema.sql`](database_schema.sql), 9 Aralık 2026 tarihli MariaDB
+   10.5 canlı şemasının yalnızca tablo yapısı anlık görüntüsüdür. Veri, yönetici
+   hesabı, roller veya diğer başlangıç kayıtları içermez; uygulamanın tüm
+   özelliklerinin boş veritabanında çalıştığı henüz doğrulanmamıştır. Mevcut bir
+   veritabanına veya üretime içe aktarmayın.
+3. Anlık görüntü mevcut şema değişikliklerini zaten içerir; geçiş geçmişi
+   tutulmadığından [`migrations/`](migrations/) dosyalarını otomatik olarak
+   tekrar çalıştırmayın. Daha sonraki geçişleri uygulamadan önce şemayla
+   karşılaştırın. Davet modülünün `invite_settings` tablosu anlık görüntüde
+   yoktur; modülün [kurulum talimatlarına](modules/invites/README.md) bakın.
+4. PHP-FPM / Apache-Nginx vhost’unun proje kökünü gösterdiğinden emin olun.
 
 ### 4) Bağımlılıklar
 
@@ -111,10 +174,32 @@ Belge kökü = depo kökü olacak şekilde sanal host tanımlayın, ardından ta
 |---------|----------|
 | `APP_ENV` | `development` / üretim ortamı ayrımı |
 | `USE_CLEAN_URLS` | Temiz URL kullanımı (`1` önerilir) |
+| `COMMUNITY_CARDS_ENABLED` | Topluluk kartlarını etkinleştirir (`1`); varsayılan olarak kapalıdır |
 | `MAIL_ENABLED` | SMTP ile e-posta gönderimi |
 | `IAP_TEST_MODE` | Mağaza / abonelik test modu |
 
 **Gizli bilgileri asla commit etmeyin.** `.env`, `.htaccess` ve gerçek anahtarlar `.gitignore` ile dışarıda bırakılır.
+
+### Topluluk kartları
+
+Kartlar isteğe bağlıdır. Etkinleştirmeden önce topluluk kartı tablolarının bulunduğunu ve ClamAV (`clamdscan` veya `clamscan`) ile GD'nin çalıştığını doğrulayın. `database_schema.sql` bu tabloları içerir; daha eski veritabanları için `migrations/0018_community_cards.sql` geçişini kontrol edin. Ardından ortamda `COMMUNITY_CARDS_ENABLED=1` ayarlayın. Önce ayrı bir test ortamında deneyin; geçiş ve ortam ayarı otomatik uygulanmaz.
+
+Topluluk yöneticisi ayarlardan Film/Dizi, Mekân, Otomobil, Ürün, Kitap veya Sporcu kartlarını etkinleştirip türünü seçer. Sporcu kartlarında spor dalı ve isteğe bağlı takım bilgisi bulunur. Fotoğraflar JPEG veya PNG ve en fazla 2 MB olabilir; kalıcı olarak kaydedilmeden önce ve yeniden kodlama sonrasında ClamAV ile taranır. Tarama başarısız olursa fotoğraf kaydedilmez. Fotoğraflar veritabanında saklanır ve topluluk erişim kurallarıyla sunulur. Özelliği kapatmak mevcut kart verilerini silmez.
+
+Yeni puanlar 0–5 arasında tam sayıdır; 0 da ortalamaya katılır. Daha önce verilmiş yarım puanlar korunur ve ortalamada kullanılır. Ortalama bir ondalık basamakla gösterilir; çekiç simgeleri en yakın tam sayıya yuvarlanır.
+
+#### Film ve dizi izleme bağlantıları
+
+`migrations/0020_community_card_stream_links.sql` geçişini uygulayın; yeni
+veritabanı şeması tabloyu zaten içerir. Site yöneticileri film/dizi kartında
+Türkiye için platformu listeden seçerek ve HTTP(S) izleme bağlantısını elle
+girerek ekleyebilir veya silebilir. Listede bulunmayan platformlar için
+“Diğer” seçilir. Bağlantılar otomatik güncellenmez; yöneticiler doğruluğunu kontrol
+etmelidir. Özel topluluk kartlarının bağlantıları aynı erişim kurallarına uyar.
+
+Kart başlıklarından aranabilir mevzuat etiketleri türetilir: `Sneakers` → `#sneakers`, `The Shawshank Redemption` → `#the_shawshank_redemption`, `Çılgın Türkler` → `#cilgin_turkler`. Boşluklar ve noktalama alt çizgiye çevrilir; etiket en fazla 100 karakterdir. Aynı etiketli kartlar birlikte bulunur; kart kimlikleri ve toplulukları ayrı kalır. Kart başlığı değiştirilirse etiketi de değişir.
+
+Paylaşılan veya puanlanan kartlar metin ve etiket aramalarında, bağlı gönderileriyle birlikte görünür. Kartlı gönderiler ve kullanıcı başına güncel puan kaydı mevzuat etkinliği sayılır; tekrar puanlama ek kayıt oluşturmaz ve otomatik gönderi paylaşılmaz. Mevcut veriler de okunur; ek geçiş veya veri doldurma gerekmez. Genel revaç sıralaması son 30 günlük herkese açık etkinliği kullanır. Özel topluluk kartları yalnızca üyelerine ve yöneticilere aramada açılır; genel mevzuat listelerine sızmaz.
 
 ---
 

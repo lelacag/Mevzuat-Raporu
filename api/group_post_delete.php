@@ -26,9 +26,18 @@ if ($post_id) {
     $post = $stmt->fetch();
     
     if ($post && ($post['user_id'] == $user_id || $post['group_owner'] == $user_id)) {
-        // Delete post
-        query("DELETE FROM group_posts WHERE id = ?", [$post_id]);
-        $_SESSION['flash'] = 'Gönderi silindi.';
+        try {
+            $pdo = db_connect();
+            $pdo->beginTransaction();
+            community_cards_delete_post($pdo, $post_id);
+            $pdo->prepare('DELETE FROM group_posts WHERE id = ?')->execute([$post_id]);
+            $pdo->commit();
+            $_SESSION['flash'] = 'Gönderi silindi.';
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('Group post deletion failed: ' . $e->getMessage());
+            $_SESSION['flash_error'] = 'Gönderi silinemedi.';
+        }
     } else {
         $_SESSION['flash_error'] = 'Bu gönderiyi silme yetkiniz yok.';
     }

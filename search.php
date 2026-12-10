@@ -1,4 +1,5 @@
 <?php
+$extra_stylesheets = ['community-cards.css'];
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/functions.php';
 
@@ -44,6 +45,9 @@ $search_articles = [];
 $poll_options = [];
 $user_results = [];
 $group_results = [];
+$card_results = [];
+$card_post_results = [];
+$card_post_total = 0;
 $search_title = '';
 $total_pages = 1;
 
@@ -337,6 +341,20 @@ if ($view === 'user_posts') {
     $search_results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
+if ($view === '' && in_array($tab, ['posts', 'tags'], true) && ($tag !== '' || trim($query) !== '') && community_cards_enabled()) {
+    try {
+        $pdo = db_connect();
+        $card_results = community_card_search($pdo, $tag ?: $query, $user_id, is_admin(), $tab === 'tags' || $tag !== '');
+        $card_posts = community_card_search_posts($pdo, array_column($card_results, 'id'), $user_id, $items_per_page, $offset, is_admin());
+        $card_post_results = $card_posts['posts'];
+        $card_post_total = $card_posts['total'];
+        $total_pages = max($total_pages, (int)ceil($card_post_total / $items_per_page));
+    } catch (Throwable $e) {
+        error_log('Community card search: ' . $e->getMessage());
+        $card_search_error = 'Kart araması tamamlanamadı. Lütfen tekrar deneyin.';
+    }
+}
+
 if (!empty($search_results) && isset($search_results[0]['content'])) {
     $search_ids = array_column($search_results, 'id');
     $search_articles = function_exists('batch_get_articles_for_posts') ? batch_get_articles_for_posts($search_ids) : [];
@@ -426,13 +444,28 @@ $csrf_token = generate_csrf_token();
                 <?php elseif ($tab === 'groups'): ?>
                     <?= $search_title ?> (<?= count($group_results) ?> grup)
                 <?php else: ?>
-                    Arama Sonuçları: <?= $search_title ?> (<?= count($search_results) ?> sonuç)
+                    Arama Sonuçları: <?= $search_title ?> (<?= count($search_results) + count($card_results) + count($card_post_results) ?> sonuç)
                 <?php endif; ?>
             </h2>
         <?php endif; ?>
 
         <!-- Search Results -->
         <div class="posts-feed">
+            <?php if (isset($card_search_error)): ?><p role="alert"><?= htmlspecialchars($card_search_error, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
+            <?php if ($card_results): ?>
+                <section class="sidebar-section" aria-label="Topluluk kartları">
+                    <h2 class="sidebar-title">Topluluk kartları</h2>
+                    <div class="community-card-search-grid">
+                        <?php foreach ($card_results as $gridCard):
+                            require __DIR__ . '/templates/community-card-search-item.php';
+                        endforeach; unset($gridCard); ?>
+                    </div>
+                </section>
+            <?php endif; ?>
+            <?php foreach ($card_post_results as $gp):
+                $current_user_id = $user_id;
+                require __DIR__ . '/templates/group-post-card.php';
+            endforeach; unset($gp); ?>
             <?php if ($is_user_view): ?>
                 <?php if (empty($user_results)): ?>
                     <div class="empty-state">
@@ -665,12 +698,12 @@ $csrf_token = generate_csrf_token();
                     </div>
                 <?php endif; ?>
             <?php else: ?>
-                <?php if (empty($search_results) && ($tag || $query)): ?>
+                <?php if (empty($search_results) && !$card_results && !$card_post_results && ($tag || $query)): ?>
                     <div class="empty-state">
                         <p>Aramanızla eşleşen gönderi bulunamadı.</p>
                         <a href="<?= search_url() ?>" style="color:#407b28;">← Aramayı temizle</a>
                     </div>
-                <?php elseif (empty($search_results)): ?>
+                <?php elseif (empty($search_results) && !$card_results && !$card_post_results): ?>
                     <div class="empty-state">
                         <p>Arama yapmak için yukarıdaki formu kullanın veya etiketlere tıklayın.</p>
                     </div>
@@ -682,6 +715,17 @@ $csrf_token = generate_csrf_token();
                         ?>
                     <?php endforeach; ?>
                 <?php endif; ?>
+            <?php endif; ?>
+            <?php if ($card_post_total > $items_per_page): ?>
+                <nav class="search-poll-pagination" aria-label="Kartlı gönderi sayfaları">
+                    <?php if ($page > 1): ?>
+                        <a href="?<?= htmlspecialchars(http_build_query(['tab' => $tab, 'q' => $query, 'tag' => $tag, 'page' => $page - 1]), ENT_QUOTES, 'UTF-8') ?>">‹ Önceki</a>
+                    <?php endif; ?>
+                    <span class="muted small">Sayfa <?= $page ?> / <?= (int)ceil($card_post_total / $items_per_page) ?></span>
+                    <?php if ($page < (int)ceil($card_post_total / $items_per_page)): ?>
+                        <a href="?<?= htmlspecialchars(http_build_query(['tab' => $tab, 'q' => $query, 'tag' => $tag, 'page' => $page + 1]), ENT_QUOTES, 'UTF-8') ?>">Sonraki ›</a>
+                    <?php endif; ?>
+                </nav>
             <?php endif; ?>
         </div>
     </main>

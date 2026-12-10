@@ -603,6 +603,13 @@ try {
     }
     $group_feed = $stmt->fetchAll();
     $group_post_ids = array_column($group_feed, 'id');
+    $card_post_ids = [];
+    if (community_cards_enabled() && $group_post_ids) {
+        $placeholders = implode(',', array_fill(0, count($group_post_ids), '?'));
+        $card_post_stmt = $pdo->prepare("SELECT post_id FROM community_card_posts WHERE post_id IN ($placeholders)");
+        $card_post_stmt->execute($group_post_ids);
+        $card_post_ids = array_fill_keys($card_post_stmt->fetchAll(PDO::FETCH_COLUMN), true);
+    }
     $group_polls = batch_get_polls_for_posts($group_post_ids, true);
     $group_tests = batch_get_tests_for_posts($group_post_ids, true);
     $group_articles = batch_get_articles_for_group_posts($group_post_ids);
@@ -829,6 +836,7 @@ if ($user_id) {
                                 'journal' => BASE_PATH . '/gunluk/olustur',
                             ];
                             $composer_create_menu_restricted = is_user_creation_restricted($user_id);
+                            $composer_card_action = community_cards_enabled() ? community_cards_url() : null;
                             include __DIR__ . '/templates/composer-content-menu.php';
                         ?>
                         <a href="<?= BASE_PATH ?>/fotograf-yukle?context=profile" class="btn-small composer-tool" title="Fotoğraf" aria-label="Fotoğraf"><svg class="composer-icon" aria-hidden="true" focusable="false"><use href="<?= BASE_PATH ?>/assets/icons/composer.svg#photo"></use></svg></a>
@@ -933,7 +941,7 @@ if ($user_id) {
                             break;
                         }
                     }
-                    if ($dominated) {
+                    if ($dominated && empty($card_post_ids[$gpf['id']])) {
                         continue;
                     }
                 }

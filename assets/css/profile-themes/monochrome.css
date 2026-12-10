@@ -37,6 +37,12 @@ html:not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-
     background: #eee !important;
 }
 
+html:not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) :is(.tag-navigation > .tag-label, .tag-navigation .tag-item .insert-tag) {
+    border-color: #111 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+}
+
 html:not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) :is(.tag-navigation .tag-item .insert-tag:hover, .poll-test-management-btn:hover) {
     color: #111 !important;
     background: #ddd !important;
@@ -58,6 +64,23 @@ html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-th
 }
 
 /* Shared controls respect the profile owner's theme on public profiles. */
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) .community-card-preview {
+    background: linear-gradient(135deg, #fff, #f5f5f5);
+    border-color: #ddd;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) :is(.community-card-preview-media, .community-card-preview-type) {
+    background: #eee;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) :is(.community-card-preview-type, .community-card-preview-title, .community-card-preview-link, .community-card-preview-rating strong) {
+    color: #111;
+}
+
+html:not(.accessibility-dark):not(.accessibility-dark-contrast) :is(body.user-theme-monochrome:not(.page-profile), .profile-theme-monochrome) :is(.community-card-preview-details, .community-card-preview-rating) {
+    color: #555;
+}
+
 body.user-theme-monochrome:not(.page-profile),
 .profile-theme-monochrome {
     --brand-green: #111;

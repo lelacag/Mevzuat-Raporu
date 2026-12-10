@@ -14,7 +14,10 @@ This optional module enables a simple invitation system and associated email tem
    echo "INVITES_ENABLED=true" >> .env
    ```
 
-2. Run migrations:
+2. Run migrations for an existing database after checking which tables are
+   already present. A new database imported from the root `database_schema.sql`
+   already has `user_invitations`, but needs the second migration to create
+   `invite_settings` and its default templates:
    ```bash
    mysql -u root -p my_database < modules/invites/migrations/0001_create_invitations_table.sql
    mysql -u root -p my_database < modules/invites/migrations/0002_email_settings.sql

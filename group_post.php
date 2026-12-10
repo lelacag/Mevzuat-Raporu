@@ -342,6 +342,8 @@ $total_comments = count_group_comments($post_id);
                 <?= render_rich_text($post['content'], content_mention_resolution('group_post', $post['id'], $post['content'])) ?>
             </div>
 
+            <?php $communityPostId = (int)$post['id']; require __DIR__ . '/templates/community-card-preview.php'; ?>
+
             <?php if (!empty($post['image_id'])): ?>
                 <?php
                 require_once __DIR__ . '/includes/photo_gallery.php';
